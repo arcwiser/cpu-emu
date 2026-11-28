@@ -25,6 +25,7 @@ int main() {
         test_sse_square_roots();
         test_sse_compares();
         test_pextrw();
+        test_movlpd_movhpd();
         test_packed_logical_operations();
         test_pshufd();
         test_pshufb();

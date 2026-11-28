@@ -953,6 +953,49 @@ void test_sse_compares() {
     require(rejected, "CMPSD rejects reserved predicates");
 }
 
+void test_movlpd_movhpd() {
+    constexpr std::uint64_t code_address = 0x200000000ULL;
+    constexpr std::uint64_t data_address = 0x300000000ULL;
+    winemu::Memory memory;
+    memory.map(code_address, 0x1000, winemu::Read | winemu::Write | winemu::Execute, "code");
+    memory.map(data_address, 0x1000, winemu::Read | winemu::Write, "data");
+    const std::vector<std::uint8_t> code{
+        0x0f, 0x10, 0x07,             // movups xmm0, [rdi]
+        0x66, 0x0f, 0x12, 0x4f, 0x10, // movlpd xmm1, [rdi+10h]
+        0x66, 0x0f, 0x16, 0x4f, 0x18, // movhpd xmm1, [rdi+18h]
+        0x66, 0x0f, 0x13, 0x4f, 0x20, // movlpd [rdi+20h], xmm1
+        0x66, 0x0f, 0x17, 0x4f, 0x28, // movhpd [rdi+28h], xmm1
+    };
+    memory.write(code_address, code);
+    memory.write64(data_address, std::bit_cast<std::uint64_t>(1.0));
+    memory.write64(data_address + 8, std::bit_cast<std::uint64_t>(2.0));
+    memory.write64(data_address + 0x10, std::bit_cast<std::uint64_t>(3.0));
+    memory.write64(data_address + 0x18, std::bit_cast<std::uint64_t>(4.0));
+    winemu::Cpu cpu(memory);
+    cpu.reset(code_address, data_address + 0xff8);
+    cpu.set_reg(winemu::Rdi, data_address);
+    for (unsigned instruction = 0; instruction < 5; ++instruction) {
+        cpu.step();
+    }
+    require(std::bit_cast<double>(memory.read64(data_address + 0x20)) == 3.0,
+            "MOVLPD stores the low quadword");
+    require(std::bit_cast<double>(memory.read64(data_address + 0x28)) == 4.0,
+            "MOVHPD stores the high quadword");
+
+    // The register forms are reserved and must fail closed.
+    const std::vector<std::uint8_t> reserved{0x66, 0x0f, 0x12, 0xc1};
+    memory.write(code_address, reserved);
+    cpu.reset(code_address, data_address + 0xff8);
+    cpu.set_reg(winemu::Rdi, data_address);
+    bool rejected = false;
+    try {
+        cpu.step();
+    } catch (const winemu::Error &) {
+        rejected = true;
+    }
+    require(rejected, "MOVLPD rejects the reserved register form");
+}
+
 void test_pextrw() {
     constexpr std::uint64_t code_address = 0x200000000ULL;
     constexpr std::uint64_t data_address = 0x300000000ULL;

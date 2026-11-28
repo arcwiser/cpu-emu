@@ -2127,6 +2127,25 @@ void Cpu::step() {
             }
             return;
         }
+        if (operand16 && (second == 0x12 || second == 0x13 || second == 0x16 ||
+                          second == 0x17)) { // MOVLPD/MOVHPD load and store
+            const auto decoded = decode_rm(rex);
+            if (decoded.rm.is_register) {
+                // The register forms are reserved for these 66-prefixed moves.
+                throw Error("MOVLPD/MOVHPD requires a memory operand");
+            }
+            auto &destination = xmm_[decoded.reg];
+            if (second == 0x12) { // load the low quadword, upper unchanged
+                destination[0] = memory_.read64(decoded.rm.address);
+            } else if (second == 0x16) { // load the high quadword, lower unchanged
+                destination[1] = memory_.read64(decoded.rm.address);
+            } else if (second == 0x13) { // store the low quadword
+                memory_.write64(decoded.rm.address, destination[0]);
+            } else { // store the high quadword
+                memory_.write64(decoded.rm.address, destination[1]);
+            }
+            return;
+        }
         if (second == 0xf0 && repeat_prefix == 0xf2) { // LDDQU
             const auto decoded = decode_rm(rex);
             if (decoded.rm.is_register) {

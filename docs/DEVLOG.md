@@ -4,6 +4,18 @@ A running record of what the coding agent changed while building CPUEmu, newest 
 emulator's own activity is visible through its logging system (see `README.md` → Logging);
 this file is the companion log of development decisions.
 
+## 2026-11-28 — MOVLPD/MOVHPD family
+
+- Implemented the 66-prefixed half-quadword moves: `MOVLPD` load/store (low quadword) and
+  `MOVHPD` load/store (high quadword), with the untouched half preserved on loads. The
+  register forms are reserved and fail closed. A recorded Undertale run reached continuous
+  rendering (39 presents, 131 draw calls), printed GameMaker's own device-reset recovery
+  output ("Reset() Failed: 8876086A"), and stopped on `MOVLPD` in its vector code.
+- Added a machine-code regression covering both loads with half preservation, both stores,
+  and the reserved register form.
+
+## 2026-11-28 — SSE compare-with-immediate family
+
 ## 2026-11-28 — SSE compare-with-immediate family
 
 - Implemented `0F C2` across all four prefix spellings — `CMPPS` (four float lanes),
