@@ -7699,6 +7699,11 @@ bool Runtime::dispatch(Cpu &cpu, std::uint32_t &exit_code, bool &exited) {
                     }
                     const auto callback_result = invoke_guest(
                         cpu, callback, {instance, callback_context, 0, 0}, exit_code, exited);
+                    if (log::enabled(log::Level::Api)) {
+                        log::api("dinput", "enumerated device type 0x" + log::hex(enumerated.type) +
+                                               " callback " + log::hex(callback) + " -> " +
+                                               log::hex(callback_result));
+                    }
                     if (callback_result == DIENUM_STOP || exited) {
                         break;
                     }
