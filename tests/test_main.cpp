@@ -24,6 +24,7 @@ int main() {
         test_packed_float_conversions();
         test_sse_square_roots();
         test_sse_compares();
+        test_pextrw();
         test_packed_logical_operations();
         test_pshufd();
         test_pshufb();

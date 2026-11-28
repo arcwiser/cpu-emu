@@ -953,6 +953,48 @@ void test_sse_compares() {
     require(rejected, "CMPSD rejects reserved predicates");
 }
 
+void test_pextrw() {
+    constexpr std::uint64_t code_address = 0x200000000ULL;
+    constexpr std::uint64_t data_address = 0x300000000ULL;
+    winemu::Memory memory;
+    memory.map(code_address, 0x1000, winemu::Read | winemu::Write | winemu::Execute, "code");
+    memory.map(data_address, 0x1000, winemu::Read | winemu::Write, "data");
+    winemu::Cpu cpu(memory);
+    // Load a distinctive pattern, extract lanes 0 and 5, and verify zero extension.
+    const std::vector<std::uint8_t> code{
+        0x0f, 0x10, 0x07,             // movups xmm0, [rdi]
+        0x66, 0x0f, 0xc5, 0xc0, 0x00, // pextrw eax, xmm0, 0
+        0x66, 0x0f, 0xc5, 0xc8, 0x05, // pextrw ecx, xmm0, 5
+        0xb8, 0xff, 0xff, 0xff, 0xff, // mov eax, 0ffffffffh (clobber before reload)
+        0x66, 0x0f, 0xc5, 0xc0, 0x00, // pextrw eax, xmm0, 0 (zero-extension check)
+        0xf3, 0x0f, 0x7f, 0x47, 0x20, // movdqu [rdi+20h], xmm0
+    };
+    memory.write(code_address, code);
+    memory.write32(data_address, 0x1234);
+    memory.write32(data_address + 4, 0xffff);
+    memory.write32(data_address + 8, 0x11110000U);
+    memory.write32(data_address + 12, 0);
+    cpu.reset(code_address, data_address + 0xff8);
+    cpu.set_reg(winemu::Rdi, data_address);
+    for (unsigned instruction = 0; instruction < 6; ++instruction) {
+        cpu.step();
+    }
+    require(cpu.reg(winemu::Rcx) == 0x1111U, "PEXTRW extracts the requested lane");
+    require(cpu.reg(winemu::Rax) == 0x1234U, "PEXTRW zero-extends to the full register");
+
+    const std::vector<std::uint8_t> memory_form{0x66, 0x0f, 0xc5, 0x07, 0x00};
+    memory.write(code_address, memory_form);
+    cpu.reset(code_address, data_address + 0xff8);
+    cpu.set_reg(winemu::Rdi, data_address);
+    bool rejected = false;
+    try {
+        cpu.step();
+    } catch (const winemu::Error &) {
+        rejected = true;
+    }
+    require(rejected, "PEXTRW rejects a memory source");
+}
+
 void test_packed_float_conversions() {
     constexpr std::uint64_t code_address = 0x200000000ULL;
     constexpr std::uint64_t data_address = 0x300000000ULL;

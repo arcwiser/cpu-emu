@@ -2649,6 +2649,17 @@ void Cpu::step() {
             write_register(decoded.reg, 32, result);
             return;
         }
+        if (second == 0xc5 && operand16) { // PEXTRW xmm source, GPR destination
+            const auto decoded = decode_rm(rex);
+            if (!decoded.rm.is_register) {
+                throw Error("PEXTRW requires an XMM register");
+            }
+            const auto lane = fetch8() & 7;
+            const auto value =
+                (xmm_[decoded.rm.register_index][(lane * 16) / 64] >> ((lane * 16) % 64)) & 0xffff;
+            write_register(decoded.reg, 32, value);
+            return;
+        }
         if (second == 0x73 && operand16) {
             const auto decoded = decode_rm(rex);
             if (!decoded.rm.is_register) {
