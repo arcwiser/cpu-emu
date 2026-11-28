@@ -1017,6 +1017,18 @@ int run_sync_selftest() {
         check(GetFocus() == device_window, "sync selftest: retain guest focus after rejection");
         check(SetFocus(nullptr) == device_window && GetFocus() == nullptr,
               "sync selftest: clear guest keyboard focus");
+        // Mouse capture is tracked per runtime: guest windows can capture, foreign windows
+        // fail closed, and GetCapture never exposes another process's HWND.
+        check(GetCapture() == nullptr, "sync selftest: guest mouse capture starts empty");
+        check(device_window != nullptr && SetCapture(device_window) == nullptr &&
+                  GetCapture() == device_window,
+              "sync selftest: set and query guest mouse capture");
+        check(SetCapture(reinterpret_cast<HWND>(static_cast<std::uintptr_t>(1))) == nullptr &&
+                  GetLastError() == ERROR_INVALID_HANDLE,
+              "sync selftest: reject foreign mouse capture window");
+        check(GetCapture() == device_window, "sync selftest: retain guest capture after rejection");
+        check(ReleaseCapture() != FALSE && GetCapture() == nullptr,
+              "sync selftest: release guest mouse capture");
         // Cursor position marshals through validated guest POINT ranges; the shared host
         // cursor is queried, moved, and restored without retaining any guest pointer.
         POINT cursor_position{};

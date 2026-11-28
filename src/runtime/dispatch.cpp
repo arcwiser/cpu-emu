@@ -4647,6 +4647,56 @@ bool Runtime::dispatch(Cpu &cpu, std::uint32_t &exit_code, bool &exited) {
         finish_call(1);
         break;
     }
+    case Api::GuestMouseCapture: {
+        const auto runtime_owned = [this](std::uint64_t window) {
+            return window != 0 &&
+                   (window_procedures_.contains(window) || guest_windows_.contains(window));
+        };
+        if (thunk_name.ends_with("!GetCapture")) {
+            // Report only this runtime's tracked capture; a destroyed or foreign window clears
+            // to null instead of leaking another process's HWND.
+            auto result = guest_capture_window_;
+            if (result != 0 &&
+                (!runtime_owned(result) || ::IsWindow(reinterpret_cast<HWND>(
+                                               static_cast<std::uintptr_t>(result))) == FALSE)) {
+                result = 0;
+                guest_capture_window_ = 0;
+            }
+            cpu.set_reg(Rax, result);
+            finish_call(0);
+            break;
+        }
+        if (thunk_name.ends_with("!ReleaseCapture")) {
+            const auto released = ::ReleaseCapture() != FALSE;
+            if (released) {
+                guest_capture_window_ = 0;
+            }
+            cpu.set_reg(Rax, released ? 1 : 0);
+            finish_call(0);
+            break;
+        }
+        // SetCapture returns the previous capture window, which is null on ordinary success,
+        // so the return value is never treated as a failure indicator.
+        const auto requested = argument(0);
+        if (requested != 0 && !runtime_owned(requested)) {
+            // Never take host mouse capture for a window this runtime does not own.
+            last_error_ = ERROR_INVALID_HANDLE;
+            cpu.set_reg(Rax, 0);
+            finish_call(1);
+            break;
+        }
+        const auto previous = guest_capture_window_;
+        if (requested != 0) {
+            ::SetCapture(reinterpret_cast<HWND>(static_cast<std::uintptr_t>(requested)));
+            if (auto exception = detail::take_callback_exception(); exception != nullptr) {
+                std::rethrow_exception(exception);
+            }
+        }
+        guest_capture_window_ = requested;
+        cpu.set_reg(Rax, previous);
+        finish_call(1);
+        break;
+    }
     case Api::DialogBoxParamW: {
         const auto module_value = argument(0);
         const auto template_value = argument(1);

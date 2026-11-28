@@ -4,6 +4,22 @@ A running record of what the coding agent changed while building CPUEmu, newest 
 emulator's own activity is visible through its logging system (see `README.md` → Logging);
 this file is the companion log of development decisions.
 
+## 2026-11-28 — Runtime-isolated mouse capture
+
+- Added `SetCapture`, `ReleaseCapture`, and `GetCapture` as runtime-tracked window adapters
+  alongside keyboard focus. Only runtime-owned windows can take host mouse capture; a
+  foreign window fails closed with `ERROR_INVALID_HANDLE`; `GetCapture` reports the tracked
+  window and clears when it is destroyed. This unblocks the guest's own `WM_LBUTTONDOWN`
+  handler: a recorded Undertale run delivered a real mouse click to the guest window, and
+  its procedure stopped on `SetCapture` while responding.
+- The same recorded run showed the game's GML logic executing — GameMaker's "Total memory
+  used" console output, a guest-driven `SetWindowTextW` title change, and `WM_SIZE`
+  handling — confirming the main loop engages when input arrives.
+- Extended the Paint synchronization fixture with empty initial capture, set/query, foreign
+  window rejection, retained capture after rejection, and release.
+
+## 2026-11-28 — Undertale runs to a clean exit
+
 ## 2026-11-28 — Undertale runs to a clean exit
 
 - A recorded probe at commit `8b52272` executed 2,143,462,341 interpreted instructions and

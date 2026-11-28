@@ -471,6 +471,8 @@ std::uint64_t Runtime::resolve_import(const std::string &module, const std::stri
         api = Api::GuestForegroundWindow;
     } else if (name == "SetFocus" || name == "GetFocus") {
         api = Api::GuestWindowFocus;
+    } else if (name == "SetCapture" || name == "ReleaseCapture" || name == "GetCapture") {
+        api = Api::GuestMouseCapture;
     } else if (name == "SetWindowPos") {
         api = Api::GuestSetWindowPos;
     } else if (name == "GetDlgItem") {

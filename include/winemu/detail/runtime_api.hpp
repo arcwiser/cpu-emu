@@ -170,6 +170,7 @@ enum class RuntimeApi {
     GuestSetWindowPos,
     GuestDlgItem,
     GuestDlgItemText,
+    GuestMouseCapture,
     DialogBoxParamW,
     CreateDialogParamW,
     EndDialog,

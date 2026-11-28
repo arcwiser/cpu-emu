@@ -172,6 +172,8 @@ class Runtime {
     // Keyboard focus tracked per runtime so GetFocus/SetFocus never expose or move host focus
     // for a window this runtime does not own.
     std::uint64_t guest_focus_window_ = 0;
+    // Mouse capture tracked per runtime for the same isolation reason.
+    std::uint64_t guest_capture_window_ = 0;
     std::uint64_t creating_window_procedure_ = 0;
     struct DialogCallback {
         std::uint64_t procedure;
