@@ -4,6 +4,34 @@ A running record of what the coding agent changed while building CPUEmu, newest 
 emulator's own activity is visible through its logging system (see `README.md` → Logging);
 this file is the companion log of development decisions.
 
+## 2026-11-28 — Guest-safe indexed and user-pointer D3D9 draws
+
+- Completed the device proxy's draw family: `DrawIndexedPrimitive`, `DrawPrimitiveUP`, and
+  `DrawIndexedPrimitiveUP` now join `DrawPrimitive` behind draw-call validation that keeps
+  guest-controlled draw input from reaching the host driver unchecked.
+- The device proxy now tracks the guest vertex buffer and stride bound to stream 0 and the
+  guest index buffer bound through `SetIndices`. Buffer proxies record their index element
+  size at creation. Before any draw is forwarded, the proxy proves the call is bounded: a
+  non-indexed draw requires a bound stream 0 whose buffer covers every vertex the primitive
+  type and start vertex imply; an indexed draw additionally requires a bound index buffer
+  whose extent covers the referenced index range, requires the declared vertex window to fit
+  the bound vertex buffer, and scans the referenced index values against the vertex
+  capacity. Under-specified or oversized draws fail closed with `E_INVALIDARG` instead of
+  reaching the driver, which was observed reading from a null stream and faulting inside
+  `d3d9!Copy_FLOAT3` rather than rejecting such a draw.
+- Added `DrawPrimitiveUP` and `DrawIndexedPrimitiveUP` as marshalled host adapters. The
+  adapter derives the element count from the primitive type, bounds both user-pointer
+  ranges at 256 MiB, validates the complete guest range through `Memory`, copies the data
+  into host storage, verifies indexed user-pointer data against the copied vertex extent,
+  and releases it when the call returns. A guest address is never forwarded as device
+  input; unknown primitive types, unsupported index formats, out-of-range index values, and
+  null pointers with non-zero byte counts fail closed before the host device is touched.
+- Extended the Paint synchronization fixture with a bound vertex/index-buffer indexed
+  triangle draw, an oversized indexed draw rejected inside the scene, indexed and
+  non-indexed draws rejected without a bound vertex stream, successful `DrawPrimitiveUP`
+  and `DrawIndexedPrimitiveUP` calls, an out-of-range indexed user-pointer draw rejection,
+  and null-pointer plus unsupported-index-format rejections.
+
 ## 2026-11-20 — Active DirectInput keyboard snapshots
 
 - Replaced the shared anonymous DirectInput device placeholder with distinct guest-owned keyboard

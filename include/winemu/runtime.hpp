@@ -207,6 +207,12 @@ class Runtime {
         void *host;
         std::uint32_t references;
         std::uint64_t parent;
+        // Bound draw inputs tracked by the proxy so draw calls can be validated against real
+        // resource extents before any scalar guest parameters reach the host device. A draw the
+        // proxy cannot prove bounded is refused instead of forwarded.
+        std::uint64_t stream_zero_buffer = 0;
+        std::uint32_t stream_zero_stride = 0;
+        std::uint64_t index_buffer = 0;
     };
     std::uint64_t direct3d_device9_vtable_ = 0;
     std::unordered_map<std::uint64_t, Direct3DDevice9Object> direct3d_device9_objects_;
@@ -245,6 +251,10 @@ class Runtime {
         std::uint32_t locked_size;
         void *host_locked;
         bool index;
+        // Bytes per index element (2 or 4) for index buffers, 0 for vertex buffers. Index values
+        // are guest-controlled offsets into the paired vertex resource and are validated before
+        // any draw that uses them.
+        std::uint32_t index_bytes = 0;
     };
     std::uint64_t direct3d_vertex_buffer9_vtable_ = 0;
     std::uint64_t direct3d_index_buffer9_vtable_ = 0;

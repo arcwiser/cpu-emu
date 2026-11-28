@@ -1311,6 +1311,75 @@ int run_sync_selftest() {
                 check(SUCCEEDED(base_device->SetIndices(index_buffer)) &&
                           SUCCEEDED(base_device->SetIndices(nullptr)),
                       "sync selftest: bind and unbind Direct3D index buffer proxy");
+                // Indexed draws complete the guest-safe draw family. The guest binds its own
+                // vertex/index proxies, and only scalar draw parameters or copies of
+                // user-pointer data reach the host device.
+                IDirect3DVertexBuffer9 *indexed_vertices = nullptr;
+                check(SUCCEEDED(base_device->CreateVertexBuffer(36, 0, D3DFVF_XYZ, D3DPOOL_DEFAULT,
+                                                                &indexed_vertices, nullptr)) &&
+                          indexed_vertices != nullptr,
+                      "sync selftest: create indexed draw vertex buffer");
+                if (indexed_vertices != nullptr) {
+                    void *indexed_staging = nullptr;
+                    check(SUCCEEDED(indexed_vertices->Lock(0, 0, &indexed_staging, 0)) &&
+                              indexed_staging != nullptr,
+                          "sync selftest: lock indexed draw vertices");
+                    if (indexed_staging != nullptr) {
+                        auto *xyz = static_cast<float *>(indexed_staging);
+                        xyz[0] = 0.0f;
+                        xyz[1] = 0.0f;
+                        xyz[2] = 0.0f;
+                        xyz[3] = 1.0f;
+                        xyz[4] = 0.0f;
+                        xyz[5] = 0.0f;
+                        xyz[6] = 0.0f;
+                        xyz[7] = 1.0f;
+                        xyz[8] = 0.0f;
+                        check(SUCCEEDED(indexed_vertices->Unlock()),
+                              "sync selftest: upload indexed draw vertices");
+                        check(SUCCEEDED(base_device->SetIndices(index_buffer)) &&
+                                  SUCCEEDED(
+                                      base_device->SetStreamSource(0, indexed_vertices, 0, 12)) &&
+                                  SUCCEEDED(base_device->SetFVF(D3DFVF_XYZ)) &&
+                                  SUCCEEDED(base_device->BeginScene()) &&
+                                  SUCCEEDED(base_device->DrawIndexedPrimitive(D3DPT_TRIANGLELIST, 0,
+                                                                              0, 3, 0, 1)) &&
+                                  FAILED(base_device->DrawIndexedPrimitive(D3DPT_TRIANGLELIST, 0, 0,
+                                                                           3, 0, 0x40000000)) &&
+                                  SUCCEEDED(base_device->EndScene()) &&
+                                  SUCCEEDED(base_device->SetStreamSource(0, nullptr, 0, 0)),
+                              "sync selftest: draw indexed from Direct3D buffer proxies");
+                    }
+                    indexed_vertices->Release();
+                }
+                // The index buffer is still bound but stream 0 is not: the proxy must refuse the
+                // draw instead of letting the driver read from a null vertex stream.
+                check(FAILED(base_device->DrawIndexedPrimitive(D3DPT_TRIANGLELIST, 0, 0, 3, 0, 1)),
+                      "sync selftest: reject indexed draw without a bound vertex stream");
+                check(FAILED(base_device->DrawPrimitive(D3DPT_TRIANGLELIST, 0, 1)),
+                      "sync selftest: reject Direct3D draw without a bound vertex stream");
+                const float up_vertices[9] = {0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f};
+                const std::uint16_t up_indices[3] = {0, 1, 2};
+                const std::uint16_t up_out_of_range[3] = {0, 1, 99};
+                check(SUCCEEDED(base_device->SetIndices(nullptr)) &&
+                          SUCCEEDED(base_device->SetFVF(D3DFVF_XYZ)) &&
+                          SUCCEEDED(base_device->BeginScene()) &&
+                          SUCCEEDED(base_device->DrawPrimitiveUP(D3DPT_TRIANGLELIST, 1, up_vertices,
+                                                                 12)) &&
+                          SUCCEEDED(base_device->DrawIndexedPrimitiveUP(D3DPT_TRIANGLELIST, 0, 3, 1,
+                                                                        up_indices, D3DFMT_INDEX16,
+                                                                        up_vertices, 12)) &&
+                          FAILED(base_device->DrawIndexedPrimitiveUP(
+                              D3DPT_TRIANGLELIST, 0, 3, 1, up_out_of_range, D3DFMT_INDEX16,
+                              up_vertices, 12)) &&
+                          SUCCEEDED(base_device->EndScene()),
+                      "sync selftest: draw from Direct3D user-pointer data");
+                check(FAILED(base_device->DrawPrimitiveUP(D3DPT_TRIANGLELIST, 1, nullptr, 12)),
+                      "sync selftest: reject null Direct3D user-pointer draw");
+                check(FAILED(base_device->DrawIndexedPrimitiveUP(D3DPT_TRIANGLELIST, 0, 3, 1,
+                                                                 up_indices, D3DFMT_A8R8G8B8,
+                                                                 up_vertices, 12)),
+                      "sync selftest: reject unsupported Direct3D index format");
                 index_buffer->Release();
             }
             check(FAILED(base_device->CreateIndexBuffer(12, 0, D3DFMT_INDEX16, D3DPOOL_DEFAULT,

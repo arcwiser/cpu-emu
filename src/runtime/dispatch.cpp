@@ -264,7 +264,8 @@ bool Runtime::dispatch(Cpu &cpu, std::uint32_t &exit_code, bool &exited) {
         return guest_surface;
     };
     const auto wrap_direct3d_buffer = [&](void *host_buffer, std::uint64_t guest_device,
-                                          std::uint32_t length, bool index) {
+                                          std::uint32_t length, bool index,
+                                          std::uint32_t index_bytes) {
         const auto pointer_size = guest_is_64_bit_ ? 8U : 4U;
         auto &vtable = index ? direct3d_index_buffer9_vtable_ : direct3d_vertex_buffer9_vtable_;
         if (vtable == 0) {
@@ -292,7 +293,7 @@ bool Runtime::dispatch(Cpu &cpu, std::uint32_t &exit_code, bool &exited) {
         ++device->second.references;
         direct3d_buffer9_objects_.emplace(
             guest_buffer, Direct3DBuffer9Object{host_buffer, 1, guest_device, staging, length, 0, 0,
-                                                nullptr, index});
+                                                nullptr, index, index_bytes});
         return guest_buffer;
     };
     const auto wrap_direct_sound_buffer = [&](IDirectSoundBuffer *host_buffer,
@@ -5256,6 +5257,31 @@ bool Runtime::dispatch(Cpu &cpu, std::uint32_t &exit_code, bool &exited) {
             std::memcpy(&value, bytes.data(), bytes.size());
             return true;
         };
+        // Vertex or index element count implied by a primitive type. Unknown primitive types fail
+        // closed instead of reaching the host device with an unsized draw.
+        const auto primitive_elements = [](std::uint32_t type, std::uint64_t count,
+                                           std::uint64_t &elements) {
+            switch (type) {
+            case D3DPT_POINTLIST:
+                elements = count;
+                return true;
+            case D3DPT_LINELIST:
+                elements = count * 2;
+                return true;
+            case D3DPT_LINESTRIP:
+                elements = count + 1;
+                return true;
+            case D3DPT_TRIANGLELIST:
+                elements = count * 3;
+                return true;
+            case D3DPT_TRIANGLESTRIP:
+            case D3DPT_TRIANGLEFAN:
+                elements = count + 2;
+                return true;
+            default:
+                return false;
+            }
+        };
         const auto guest_device = argument(0);
         auto object_iterator = direct3d_device9_objects_.find(guest_device);
         if (object_iterator == direct3d_device9_objects_.end()) {
@@ -5476,19 +5502,28 @@ bool Runtime::dispatch(Cpu &cpu, std::uint32_t &exit_code, bool &exited) {
                     length, static_cast<DWORD>(argument(2)), static_cast<DWORD>(argument(3)),
                     static_cast<D3DPOOL>(argument(4)), &host_buffer, nullptr));
                 if (SUCCEEDED(static_cast<HRESULT>(result)) && host_buffer != nullptr) {
-                    write_pointer(output,
-                                  wrap_direct3d_buffer(host_buffer, guest_device, length, false));
+                    write_pointer(
+                        output, wrap_direct3d_buffer(host_buffer, guest_device, length, false, 0));
                 } else if (host_buffer != nullptr) {
                     host_buffer->Release();
                 }
             } else {
+                std::uint32_t index_bytes = 0;
+                if (static_cast<D3DFORMAT>(argument(3)) == D3DFMT_INDEX16) {
+                    index_bytes = 2;
+                } else if (static_cast<D3DFORMAT>(argument(3)) == D3DFMT_INDEX32) {
+                    index_bytes = 4;
+                } else {
+                    result = invalid_argument;
+                    break;
+                }
                 IDirect3DIndexBuffer9 *host_buffer = nullptr;
                 result = static_cast<std::uint32_t>(host_device->CreateIndexBuffer(
                     length, static_cast<DWORD>(argument(2)), static_cast<D3DFORMAT>(argument(3)),
                     static_cast<D3DPOOL>(argument(4)), &host_buffer, nullptr));
                 if (SUCCEEDED(static_cast<HRESULT>(result)) && host_buffer != nullptr) {
-                    write_pointer(output,
-                                  wrap_direct3d_buffer(host_buffer, guest_device, length, true));
+                    write_pointer(output, wrap_direct3d_buffer(host_buffer, guest_device, length,
+                                                               true, index_bytes));
                 } else if (host_buffer != nullptr) {
                     host_buffer->Release();
                 }
@@ -5625,11 +5660,205 @@ bool Runtime::dispatch(Cpu &cpu, std::uint32_t &exit_code, bool &exited) {
             result = static_cast<std::uint32_t>(host_device->SetNPatchMode(
                 std::bit_cast<float>(static_cast<std::uint32_t>(argument(1)))));
             break;
-        case 81:
+        case 81: {
+            // A draw must be provably bounded before it reaches the host driver: stream 0 has to
+            // carry a guest-owned vertex buffer that covers the complete vertex range the
+            // primitive type and start vertex imply. The host driver has been observed reading
+            // from a null stream instead of rejecting under-specified draws.
+            const auto stream =
+                direct3d_buffer9_objects_.find(object_iterator->second.stream_zero_buffer);
+            std::uint64_t elements = 0;
+            if (stream == direct3d_buffer9_objects_.end() || stream->second.index ||
+                object_iterator->second.stream_zero_stride == 0 ||
+                !primitive_elements(static_cast<std::uint32_t>(argument(1)),
+                                    static_cast<std::uint32_t>(argument(2)), elements)) {
+                result = invalid_argument;
+                break;
+            }
+            const auto start = static_cast<std::uint64_t>(static_cast<std::uint32_t>(argument(3)));
+            if (start + elements >
+                stream->second.length / object_iterator->second.stream_zero_stride) {
+                result = invalid_argument;
+                break;
+            }
             result = static_cast<std::uint32_t>(host_device->DrawPrimitive(
                 static_cast<D3DPRIMITIVETYPE>(argument(1)), static_cast<UINT>(argument(2)),
                 static_cast<UINT>(argument(3))));
             break;
+        }
+        case 82: {
+            // Indexed draws validate the bound index-buffer extent, the bound vertex-stream
+            // extent, and every index value actually referenced: indices are guest-controlled
+            // offsets into the vertex resource, and the host driver does not reject draws that
+            // would read outside it.
+            const auto indices =
+                direct3d_buffer9_objects_.find(object_iterator->second.index_buffer);
+            const auto stream =
+                direct3d_buffer9_objects_.find(object_iterator->second.stream_zero_buffer);
+            std::uint64_t elements = 0;
+            if (indices == direct3d_buffer9_objects_.end() || !indices->second.index ||
+                indices->second.index_bytes == 0 || stream == direct3d_buffer9_objects_.end() ||
+                stream->second.index || object_iterator->second.stream_zero_stride == 0 ||
+                !primitive_elements(static_cast<std::uint32_t>(argument(1)),
+                                    static_cast<std::uint32_t>(argument(6)), elements)) {
+                result = invalid_argument;
+                break;
+            }
+            const auto stride = object_iterator->second.stream_zero_stride;
+            const auto index_size = indices->second.index_bytes;
+            const auto start_index =
+                static_cast<std::uint64_t>(static_cast<std::uint32_t>(argument(5)));
+            if (start_index + elements > indices->second.length / index_size) {
+                result = invalid_argument;
+                break;
+            }
+            const auto base_vertex =
+                static_cast<std::int64_t>(static_cast<std::int32_t>(argument(2)));
+            const auto minimum_vertex =
+                static_cast<std::int64_t>(static_cast<std::uint32_t>(argument(3)));
+            const auto vertex_range =
+                static_cast<std::int64_t>(static_cast<std::uint32_t>(argument(4)));
+            const auto lowest_vertex = base_vertex + minimum_vertex;
+            if (lowest_vertex < 0 || vertex_range == 0 ||
+                static_cast<std::uint64_t>(lowest_vertex + vertex_range) >
+                    stream->second.length / stride) {
+                result = invalid_argument;
+                break;
+            }
+            const auto vertex_capacity = stream->second.length / stride;
+            const auto used = cpu.memory().read(indices->second.staging + start_index * index_size,
+                                                static_cast<std::size_t>(elements * index_size));
+            bool indices_in_range = true;
+            for (std::size_t offset = 0; offset + index_size <= used.size(); offset += index_size) {
+                std::int64_t index = static_cast<std::int64_t>(used[offset]);
+                for (std::size_t byte = 1; byte < index_size; ++byte) {
+                    index |= static_cast<std::int64_t>(used[offset + byte]) << (8 * byte);
+                }
+                if (index + base_vertex < 0 ||
+                    static_cast<std::uint64_t>(index + base_vertex) >= vertex_capacity) {
+                    indices_in_range = false;
+                    break;
+                }
+            }
+            if (!indices_in_range) {
+                result = invalid_argument;
+                break;
+            }
+            result = static_cast<std::uint32_t>(host_device->DrawIndexedPrimitive(
+                static_cast<D3DPRIMITIVETYPE>(argument(1)), static_cast<INT>(argument(2)),
+                static_cast<UINT>(argument(3)), static_cast<UINT>(argument(4)),
+                static_cast<UINT>(argument(5)), static_cast<UINT>(argument(6))));
+            break;
+        }
+        case 83:
+        case 84: {
+            // User-pointer draws hand the device a raw data address. Direct3D reads the data
+            // during the call and never retains it, so the adapter copies a bounded, fully
+            // validated guest range into host memory and the guest pointer itself never reaches
+            // the host device.
+            constexpr std::uint64_t maximum_user_pointer_bytes = 256ULL * 1024ULL * 1024ULL;
+            const auto primitive_type = static_cast<std::uint32_t>(argument(1));
+            const auto indexed = method == 84;
+            const auto primitive_count = static_cast<std::uint64_t>(
+                static_cast<std::uint32_t>(indexed ? argument(4) : argument(2)));
+            const auto stride = static_cast<std::uint64_t>(
+                static_cast<std::uint32_t>(indexed ? argument(8) : argument(4)));
+            std::uint64_t elements = 0;
+            if (!primitive_elements(primitive_type, primitive_count, elements)) {
+                result = invalid_argument;
+                break;
+            }
+            std::uint64_t element_bytes = 0;
+            if (indexed) {
+                std::uint64_t index_size = 0;
+                switch (static_cast<D3DFORMAT>(argument(6))) {
+                case D3DFMT_INDEX16:
+                    index_size = 2;
+                    break;
+                case D3DFMT_INDEX32:
+                    index_size = 4;
+                    break;
+                default:
+                    result = invalid_argument;
+                    break;
+                }
+                if (result == invalid_argument) {
+                    break;
+                }
+                element_bytes = elements * index_size;
+            }
+            std::uint64_t vertex_bytes = 0;
+            const auto vertex_span =
+                indexed ? static_cast<std::uint64_t>(static_cast<std::uint32_t>(argument(2))) +
+                              static_cast<std::uint64_t>(static_cast<std::uint32_t>(argument(3)))
+                        : elements;
+            if (vertex_span > maximum_user_pointer_bytes / std::max<std::uint64_t>(stride, 1)) {
+                result = invalid_argument;
+                break;
+            }
+            vertex_bytes = vertex_span * stride;
+            if (element_bytes > maximum_user_pointer_bytes) {
+                result = invalid_argument;
+                break;
+            }
+            const auto data_pointer = indexed ? argument(5) : argument(3);
+            const auto vertex_pointer = indexed ? argument(7) : argument(3);
+            std::vector<std::uint8_t> element_data;
+            std::vector<std::uint8_t> vertex_data;
+            const void *host_elements = nullptr;
+            const void *host_vertices = nullptr;
+            if (element_bytes != 0) {
+                if (data_pointer == 0 || !cpu.memory().contains(data_pointer, element_bytes)) {
+                    result = invalid_argument;
+                    break;
+                }
+                element_data =
+                    cpu.memory().read(data_pointer, static_cast<std::size_t>(element_bytes));
+                host_elements = element_data.data();
+            }
+            if (vertex_bytes != 0) {
+                if (vertex_pointer == 0 || !cpu.memory().contains(vertex_pointer, vertex_bytes)) {
+                    result = invalid_argument;
+                    break;
+                }
+                vertex_data =
+                    cpu.memory().read(vertex_pointer, static_cast<std::size_t>(vertex_bytes));
+                host_vertices = vertex_data.data();
+            }
+            if (indexed && element_bytes != 0) {
+                // Indices address the copied vertex data; one out-of-range value would make the
+                // driver read past the host copy, so every element is verified.
+                const auto index_size = element_bytes / elements;
+                bool indices_in_range = true;
+                for (std::size_t offset = 0; offset + index_size <= element_data.size();
+                     offset += static_cast<std::size_t>(index_size)) {
+                    std::uint64_t index = static_cast<std::uint64_t>(element_data[offset]);
+                    for (std::size_t byte = 1; byte < index_size; ++byte) {
+                        index |= static_cast<std::uint64_t>(element_data[offset + byte])
+                                 << (8 * byte);
+                    }
+                    if (index >= vertex_span) {
+                        indices_in_range = false;
+                        break;
+                    }
+                }
+                if (!indices_in_range) {
+                    result = invalid_argument;
+                    break;
+                }
+            }
+            if (indexed) {
+                result = static_cast<std::uint32_t>(host_device->DrawIndexedPrimitiveUP(
+                    static_cast<D3DPRIMITIVETYPE>(primitive_type), static_cast<UINT>(argument(2)),
+                    static_cast<UINT>(argument(3)), static_cast<UINT>(argument(4)), host_elements,
+                    static_cast<D3DFORMAT>(argument(6)), host_vertices, static_cast<UINT>(stride)));
+            } else {
+                result = static_cast<std::uint32_t>(host_device->DrawPrimitiveUP(
+                    static_cast<D3DPRIMITIVETYPE>(primitive_type), static_cast<UINT>(argument(2)),
+                    host_vertices, static_cast<UINT>(stride)));
+            }
+            break;
+        }
         case 89:
             result =
                 static_cast<std::uint32_t>(host_device->SetFVF(static_cast<DWORD>(argument(1))));
@@ -5648,6 +5877,12 @@ bool Runtime::dispatch(Cpu &cpu, std::uint32_t &exit_code, bool &exited) {
             } else {
                 result = invalid_argument;
             }
+            if (SUCCEEDED(static_cast<HRESULT>(result)) && static_cast<UINT>(argument(1)) == 0) {
+                // Track stream 0 so draw calls can prove they are bounded before forwarding.
+                object_iterator->second.stream_zero_buffer = argument(2);
+                object_iterator->second.stream_zero_stride =
+                    argument(2) == 0 ? 0 : static_cast<std::uint32_t>(argument(4));
+            }
             break;
         case 102:
             result = static_cast<std::uint32_t>(host_device->SetStreamSourceFreq(
@@ -5662,6 +5897,11 @@ bool Runtime::dispatch(Cpu &cpu, std::uint32_t &exit_code, bool &exited) {
                     static_cast<IDirect3DIndexBuffer9 *>(buffer->second.host)));
             } else {
                 result = invalid_argument;
+            }
+            if (SUCCEEDED(static_cast<HRESULT>(result))) {
+                // Track the bound index buffer so indexed draws can be validated against its
+                // extent and contents before forwarding.
+                object_iterator->second.index_buffer = argument(1) == 0 ? 0 : argument(1);
             }
             break;
         default:
