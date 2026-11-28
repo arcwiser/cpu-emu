@@ -5927,6 +5927,37 @@ bool Runtime::dispatch(Cpu &cpu, std::uint32_t &exit_code, bool &exited) {
                 host_device->SetRenderTarget(static_cast<DWORD>(argument(1)), host_render_target));
             break;
         }
+        case 39: {
+            // The depth-stencil argument follows the same untrusted-key rule as render
+            // targets; null is legal and disables depth testing.
+            IDirect3DSurface9 *host_stencil = nullptr;
+            if (argument(1) != 0) {
+                const auto surface = direct3d_surface9_objects_.find(argument(1));
+                if (surface == direct3d_surface9_objects_.end()) {
+                    result = invalid_argument;
+                    break;
+                }
+                host_stencil = static_cast<IDirect3DSurface9 *>(surface->second.host);
+            }
+            result = static_cast<std::uint32_t>(host_device->SetDepthStencilSurface(host_stencil));
+            break;
+        }
+        case 40: {
+            const auto output = argument(1);
+            if (output == 0 || !cpu.memory().contains(output, pointer_size)) {
+                result = invalid_argument;
+                break;
+            }
+            write_pointer(output, 0);
+            IDirect3DSurface9 *host_surface = nullptr;
+            result = static_cast<std::uint32_t>(host_device->GetDepthStencilSurface(&host_surface));
+            if (SUCCEEDED(static_cast<HRESULT>(result)) && host_surface != nullptr) {
+                write_pointer(output, wrap_direct3d_surface(host_surface, 0, guest_device));
+            } else if (host_surface != nullptr) {
+                host_surface->Release();
+            }
+            break;
+        }
         case 38: {
             const auto output = argument(2);
             if (output == 0 || !cpu.memory().contains(output, pointer_size)) {

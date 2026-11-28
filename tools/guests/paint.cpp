@@ -1618,6 +1618,27 @@ int run_sync_selftest() {
                           depth_description.Format == D3DFMT_D16 &&
                           (depth_description.Usage & D3DUSAGE_DEPTHSTENCIL) != 0,
                       "sync selftest: query Direct3D depth-stencil description");
+                check(SUCCEEDED(base_device->SetDepthStencilSurface(depth_stencil)),
+                      "sync selftest: bind Direct3D depth-stencil proxy");
+                IDirect3DSurface9 *current_stencil = nullptr;
+                check(SUCCEEDED(base_device->GetDepthStencilSurface(&current_stencil)) &&
+                          current_stencil != nullptr,
+                      "sync selftest: query Direct3D depth-stencil proxy");
+                if (current_stencil != nullptr) {
+                    IDirect3DDevice9 *stencil_device = nullptr;
+                    check(SUCCEEDED(current_stencil->GetDevice(&stencil_device)) &&
+                              stencil_device == base_device,
+                          "sync selftest: retain Direct3D depth-stencil device owner");
+                    if (stencil_device != nullptr) {
+                        stencil_device->Release();
+                    }
+                    current_stencil->Release();
+                }
+                check(FAILED(base_device->SetDepthStencilSurface(
+                          reinterpret_cast<IDirect3DSurface9 *>(static_cast<std::uintptr_t>(1)))),
+                      "sync selftest: reject unknown Direct3D depth-stencil proxy");
+                check(SUCCEEDED(base_device->SetDepthStencilSurface(nullptr)),
+                      "sync selftest: unbind Direct3D depth-stencil proxy");
                 depth_stencil->Release();
             }
             IDirect3DSurface9 *offscreen = nullptr;

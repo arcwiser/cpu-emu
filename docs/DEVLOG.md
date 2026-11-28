@@ -4,6 +4,20 @@ A running record of what the coding agent changed while building CPUEmu, newest 
 emulator's own activity is visible through its logging system (see `README.md` → Logging);
 this file is the companion log of development decisions.
 
+## 2026-11-28 — Direct3D depth-stencil binding
+
+- Added `SetDepthStencilSurface` and `GetDepthStencilSurface` to the device proxy, following
+  the render-target ownership rules: the guest argument is an untrusted key resolved through
+  the surface proxy map, null legally disables depth testing, and queries return a
+  device-owned proxy. This completes the surface_set_target/surface_reset_target cycle a
+  recorded Undertale run executes — its GameMaker console printed
+  "ERROR!!! :: Unbalanced surface stack" four times because the paired depth-stencil call
+  failed closed and broke the runner's stack bookkeeping.
+- Extended the Paint synchronization fixture with depth-stencil binding, query with device
+  owner retention, unknown-proxy rejection, and unbind.
+
+## 2026-11-28 — DirectInput enumeration request spellings
+
 ## 2026-11-28 — DirectInput enumeration request spellings
 
 - Fixed the `IDirectInput8::EnumDevices` device filter. DirectInput accepts several request
