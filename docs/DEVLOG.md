@@ -4,6 +4,30 @@ A running record of what the coding agent changed while building CPUEmu, newest 
 emulator's own activity is visible through its logging system (see `README.md` → Logging);
 this file is the companion log of development decisions.
 
+## 2026-11-28 — Runtime-isolated keyboard focus
+
+- Added `SetFocus` and `GetFocus` as runtime-tracked window adapters. Only windows whose
+  procedures are registered with the current runtime can take focus; a foreign window fails
+  closed with `ERROR_INVALID_HANDLE` and never receives host focus. `GetFocus` reports the
+  tracked window and clears to null when it is destroyed. This unblocks guests that call
+  `SetFocus` during window setup; a recorded Undertale probe stopped on the unimplemented
+  import after its startup audio decode completed, and now proceeds past it.
+- Extended the Paint synchronization fixture with empty initial focus, set/query, foreign
+  window rejection with last-error preservation, retained focus after rejection, and
+  clear-with-previous-focus-return.
+
+## 2026-11-28 — Direct3D surface creation family
+
+- Added `CreateRenderTarget`, `CreateDepthStencilSurface`, and `CreateOffscreenPlainSurface`
+  to the device proxy. All three wrap their host surface in the device-owned guest surface
+  proxy introduced with render-target binding; shared handles are refused, and null outputs
+  fail closed before the host device is touched.
+- Extended the Paint synchronization fixture with render-target creation and description
+  (`D3DUSAGE_RENDERTARGET`), binding that proxy through `SetRenderTarget`, depth-stencil
+  creation and description (`D3DFMT_D16`, `D3DUSAGE_DEPTHSTENCIL`), an offscreen
+  `D3DPOOL_SYSTEMMEM` surface with its pool verified, and a null render-target output
+  rejection.
+
 ## 2026-11-28 — Device-owned Direct3D surfaces and render targets
 
 - Extended the guest-owned `IDirect3DSurface9` proxy beyond texture-level surfaces. A surface

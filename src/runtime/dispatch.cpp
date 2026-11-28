@@ -4370,6 +4370,7 @@ bool Runtime::dispatch(Cpu &cpu, std::uint32_t &exit_code, bool &exited) {
             last_error_ = ::GetLastError();
         } else {
             const auto window = reinterpret_cast<std::uint64_t>(result);
+            guest_windows_.emplace(window);
             if (window_procedures_.contains(window) && ::GetAncestor(result, GA_ROOT) == result) {
                 guest_foreground_window_ = window;
             }
@@ -4413,6 +4414,53 @@ bool Runtime::dispatch(Cpu &cpu, std::uint32_t &exit_code, bool &exited) {
         }
         cpu.set_reg(Rax, result);
         finish_call(0);
+        break;
+    }
+    case Api::GuestWindowFocus: {
+        // Guest-created windows include system-class children that never register a guest
+        // procedure, so ownership uses the full created-window registry.
+        const auto runtime_owned = [](Runtime *self, std::uint64_t window) {
+            return window != 0 && (self->window_procedures_.contains(window) ||
+                                   self->guest_windows_.contains(window));
+        };
+        if (thunk_name.ends_with("!GetFocus")) {
+            // Report only this runtime's tracked focus. A destroyed or foreign window clears to
+            // null instead of leaking another process's HWND.
+            auto result = guest_focus_window_;
+            if (result != 0 && (!runtime_owned(this, result) ||
+                                ::IsWindow(reinterpret_cast<HWND>(
+                                    static_cast<std::uintptr_t>(result))) == FALSE)) {
+                result = 0;
+                guest_focus_window_ = 0;
+            }
+            cpu.set_reg(Rax, result);
+            finish_call(0);
+            break;
+        }
+        const auto requested = argument(0);
+        if (requested != 0 && !runtime_owned(this, requested)) {
+            // Never move host keyboard focus for a window this runtime does not own.
+            last_error_ = ERROR_INVALID_HANDLE;
+            cpu.set_reg(Rax, 0);
+            finish_call(1);
+            break;
+        }
+        const auto previous = guest_focus_window_;
+        if (requested != 0) {
+            if (::SetFocus(reinterpret_cast<HWND>(static_cast<std::uintptr_t>(requested))) ==
+                nullptr) {
+                last_error_ = ::GetLastError();
+                cpu.set_reg(Rax, 0);
+                finish_call(1);
+                break;
+            }
+            if (auto exception = detail::take_callback_exception(); exception != nullptr) {
+                std::rethrow_exception(exception);
+            }
+        }
+        guest_focus_window_ = requested;
+        cpu.set_reg(Rax, previous);
+        finish_call(1);
         break;
     }
     case Api::DialogBoxParamW: {
@@ -4523,8 +4571,12 @@ bool Runtime::dispatch(Cpu &cpu, std::uint32_t &exit_code, bool &exited) {
         }
         if (result != FALSE) {
             window_procedures_.erase(window);
+            guest_windows_.erase(window);
             if (guest_foreground_window_ == window) {
                 guest_foreground_window_ = 0;
+            }
+            if (guest_focus_window_ == window) {
+                guest_focus_window_ = 0;
             }
             dialog_callbacks_.erase(window);
             edit_memory_handles_.erase(window);
@@ -5561,6 +5613,54 @@ bool Runtime::dispatch(Cpu &cpu, std::uint32_t &exit_code, bool &exited) {
                 } else if (host_buffer != nullptr) {
                     host_buffer->Release();
                 }
+            }
+            break;
+        }
+        case 28:
+        case 29: {
+            const auto output = argument(7);
+            if (output == 0 || !cpu.memory().contains(output, pointer_size) || argument(8) != 0) {
+                result = invalid_argument;
+                break;
+            }
+            write_pointer(output, 0);
+            IDirect3DSurface9 *host_surface = nullptr;
+            if (method == 28) {
+                result = static_cast<std::uint32_t>(host_device->CreateRenderTarget(
+                    static_cast<UINT>(argument(1)), static_cast<UINT>(argument(2)),
+                    static_cast<D3DFORMAT>(argument(3)),
+                    static_cast<D3DMULTISAMPLE_TYPE>(argument(4)), static_cast<DWORD>(argument(5)),
+                    static_cast<BOOL>(argument(6)), &host_surface, nullptr));
+            } else {
+                result = static_cast<std::uint32_t>(host_device->CreateDepthStencilSurface(
+                    static_cast<UINT>(argument(1)), static_cast<UINT>(argument(2)),
+                    static_cast<D3DFORMAT>(argument(3)),
+                    static_cast<D3DMULTISAMPLE_TYPE>(argument(4)), static_cast<DWORD>(argument(5)),
+                    static_cast<BOOL>(argument(6)), &host_surface, nullptr));
+            }
+            if (SUCCEEDED(static_cast<HRESULT>(result)) && host_surface != nullptr) {
+                write_pointer(output, wrap_direct3d_surface(host_surface, 0, guest_device));
+            } else if (host_surface != nullptr) {
+                host_surface->Release();
+            }
+            break;
+        }
+        case 36: {
+            const auto output = argument(5);
+            if (output == 0 || !cpu.memory().contains(output, pointer_size) || argument(6) != 0) {
+                result = invalid_argument;
+                break;
+            }
+            write_pointer(output, 0);
+            IDirect3DSurface9 *host_surface = nullptr;
+            result = static_cast<std::uint32_t>(host_device->CreateOffscreenPlainSurface(
+                static_cast<UINT>(argument(1)), static_cast<UINT>(argument(2)),
+                static_cast<D3DFORMAT>(argument(3)), static_cast<D3DPOOL>(argument(4)),
+                &host_surface, nullptr));
+            if (SUCCEEDED(static_cast<HRESULT>(result)) && host_surface != nullptr) {
+                write_pointer(output, wrap_direct3d_surface(host_surface, 0, guest_device));
+            } else if (host_surface != nullptr) {
+                host_surface->Release();
             }
             break;
         }

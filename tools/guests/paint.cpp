@@ -987,6 +987,18 @@ int run_sync_selftest() {
             CreateWindowExW(0, L"STATIC", L"CPUEmu D3D fixture", WS_POPUP, 0, 0, 64, 64, nullptr,
                             nullptr, GetModuleHandleW(nullptr), nullptr);
         check(device_window != nullptr, "sync selftest: create Direct3D device window");
+        // Keyboard focus is tracked per runtime: guest windows can take focus, foreign windows
+        // fail closed, and GetFocus never exposes another process's HWND.
+        check(GetFocus() == nullptr, "sync selftest: guest keyboard focus starts empty");
+        check(device_window != nullptr && SetFocus(device_window) == nullptr &&
+                  GetFocus() == device_window,
+              "sync selftest: set and query guest keyboard focus");
+        check(SetFocus(reinterpret_cast<HWND>(static_cast<std::uintptr_t>(1))) == nullptr &&
+                  GetLastError() == ERROR_INVALID_HANDLE,
+              "sync selftest: reject foreign keyboard focus window");
+        check(GetFocus() == device_window, "sync selftest: retain guest focus after rejection");
+        check(SetFocus(nullptr) == device_window && GetFocus() == nullptr,
+              "sync selftest: clear guest keyboard focus");
         if (device_window != nullptr) {
             check(ShowWindow(device_window, SW_SHOW) == FALSE &&
                       UpdateWindow(device_window) != FALSE &&
@@ -1439,6 +1451,51 @@ int run_sync_selftest() {
             check(FAILED(base_device->SetRenderTarget(
                       0, reinterpret_cast<IDirect3DSurface9 *>(static_cast<std::uintptr_t>(1)))),
                   "sync selftest: reject unknown Direct3D render target proxy");
+            IDirect3DSurface9 *render_target = nullptr;
+            check(SUCCEEDED(base_device->CreateRenderTarget(64, 64, D3DFMT_A8R8G8B8,
+                                                            D3DMULTISAMPLE_NONE, 0, FALSE,
+                                                            &render_target, nullptr)) &&
+                      render_target != nullptr,
+                  "sync selftest: create Direct3D render-target surface proxy");
+            if (render_target != nullptr) {
+                D3DSURFACE_DESC target_description{};
+                check(SUCCEEDED(render_target->GetDesc(&target_description)) &&
+                          target_description.Type == D3DRTYPE_SURFACE &&
+                          (target_description.Usage & D3DUSAGE_RENDERTARGET) != 0,
+                      "sync selftest: query Direct3D render-target description");
+                check(SUCCEEDED(base_device->SetRenderTarget(0, render_target)),
+                      "sync selftest: bind Direct3D render-target proxy");
+                render_target->Release();
+            }
+            check(FAILED(base_device->CreateRenderTarget(
+                      64, 64, D3DFMT_A8R8G8B8, D3DMULTISAMPLE_NONE, 0, FALSE, nullptr, nullptr)),
+                  "sync selftest: reject null Direct3D render-target output");
+            IDirect3DSurface9 *depth_stencil = nullptr;
+            check(SUCCEEDED(base_device->CreateDepthStencilSurface(64, 64, D3DFMT_D16,
+                                                                   D3DMULTISAMPLE_NONE, 0, FALSE,
+                                                                   &depth_stencil, nullptr)) &&
+                      depth_stencil != nullptr,
+                  "sync selftest: create Direct3D depth-stencil surface proxy");
+            if (depth_stencil != nullptr) {
+                D3DSURFACE_DESC depth_description{};
+                check(SUCCEEDED(depth_stencil->GetDesc(&depth_description)) &&
+                          depth_description.Format == D3DFMT_D16 &&
+                          (depth_description.Usage & D3DUSAGE_DEPTHSTENCIL) != 0,
+                      "sync selftest: query Direct3D depth-stencil description");
+                depth_stencil->Release();
+            }
+            IDirect3DSurface9 *offscreen = nullptr;
+            check(SUCCEEDED(base_device->CreateOffscreenPlainSurface(
+                      64, 64, D3DFMT_A8R8G8B8, D3DPOOL_SYSTEMMEM, &offscreen, nullptr)) &&
+                      offscreen != nullptr,
+                  "sync selftest: create Direct3D offscreen surface proxy");
+            if (offscreen != nullptr) {
+                D3DSURFACE_DESC offscreen_description{};
+                check(SUCCEEDED(offscreen->GetDesc(&offscreen_description)) &&
+                          offscreen_description.Pool == D3DPOOL_SYSTEMMEM,
+                      "sync selftest: query Direct3D offscreen description");
+                offscreen->Release();
+            }
             void *unsupported_device_interface = reinterpret_cast<void *>(1);
             check(base_device->QueryInterface(__uuidof(IDirect3DTexture9),
                                               &unsupported_device_interface) == E_NOINTERFACE &&

@@ -164,7 +164,14 @@ class Runtime {
     std::unordered_map<std::wstring, std::uint64_t> class_window_procedures_;
     std::unordered_map<std::uint16_t, std::uint64_t> atom_window_procedures_;
     std::unordered_map<std::uint64_t, std::uint64_t> window_procedures_;
+    // Every host window the runtime created on the guest's behalf, including system-class
+    // children. Window-scoped adapters validate against this set instead of trusting a guest
+    // HWND value.
+    std::unordered_set<std::uint64_t> guest_windows_;
     std::uint64_t guest_foreground_window_ = 0;
+    // Keyboard focus tracked per runtime so GetFocus/SetFocus never expose or move host focus
+    // for a window this runtime does not own.
+    std::uint64_t guest_focus_window_ = 0;
     std::uint64_t creating_window_procedure_ = 0;
     struct DialogCallback {
         std::uint64_t procedure;
