@@ -25,6 +25,7 @@ void test_sse_square_roots();
 void test_sse_compares();
 void test_pextrw();
 void test_movlpd_movhpd();
+void test_cvtsd2si();
 void test_packed_logical_operations();
 void test_pshufd();
 void test_pshufb();

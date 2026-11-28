@@ -953,6 +953,41 @@ void test_sse_compares() {
     require(rejected, "CMPSD rejects reserved predicates");
 }
 
+void test_cvtsd2si() {
+    constexpr std::uint64_t code_address = 0x200000000ULL;
+    constexpr std::uint64_t data_address = 0x300000000ULL;
+    winemu::Memory memory;
+    memory.map(code_address, 0x1000, winemu::Read | winemu::Write | winemu::Execute, "code");
+    memory.map(data_address, 0x1000, winemu::Read | winemu::Write, "data");
+    winemu::Cpu cpu(memory);
+    // Load the MXCSR rounding control, load a double, round-convert, and store the result.
+    const std::vector<std::uint8_t> code{0x0f, 0xae, 0x17,             // ldmxcsr [rdi]
+                                         0xf2, 0x0f, 0x10, 0x47, 0x08, // movsd xmm0, [rdi+8]
+                                         0xf2, 0x0f, 0x2d, 0xd0,       // cvtsd2si edx, xmm0
+                                         0x89, 0x57, 0x20};            // mov [rdi+20h], edx
+    memory.write(code_address, code);
+    const auto run = [&](std::uint32_t mxcsr, double value) {
+        memory.write32(data_address, mxcsr);
+        memory.write64(data_address + 8, std::bit_cast<std::uint64_t>(value));
+        cpu.reset(code_address, data_address + 0xff8);
+        cpu.set_reg(winemu::Rdi, data_address);
+        for (unsigned instruction = 0; instruction < 4; ++instruction) {
+            cpu.step();
+        }
+        return memory.read32(data_address + 0x20);
+    };
+    require(run(0x1f80, 2.5) == 2, "CVTSD2SI rounds 2.5 to nearest-even 2");
+    require(run(0x1f80, 3.5) == 4, "CVTSD2SI rounds 3.5 to nearest-even 4");
+    require(run(0x3f80, 2.5) == 2, "CVTSD2SI rounds down with MXCSR control 1");
+    require(run(0x5f80, 2.5) == 3, "CVTSD2SI rounds up with MXCSR control 2");
+    require(run(0x7f80, 2.9) == 2, "CVTSD2SI truncates with MXCSR control 3");
+    require(run(0x1f80, -2.5) == 0xfffffffeU, "CVTSD2SI rounds -2.5 to nearest-even -2");
+    require(run(0x1f80, 1e30) == 0x80000000U,
+            "CVTSD2SI stores integer indefinite on 32-bit overflow");
+    require(run(0x1f80, std::numeric_limits<double>::quiet_NaN()) == 0x80000000U,
+            "CVTSD2SI stores integer indefinite for NaN");
+}
+
 void test_movlpd_movhpd() {
     constexpr std::uint64_t code_address = 0x200000000ULL;
     constexpr std::uint64_t data_address = 0x300000000ULL;

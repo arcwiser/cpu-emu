@@ -2324,6 +2324,58 @@ void Cpu::step() {
             write_register(decoded.reg, (rex & 8) != 0 ? 64U : 32U, result);
             return;
         }
+        if ((repeat_prefix == 0xf2 || repeat_prefix == 0xf3) && second == 0x2d) {
+            // CVTSS2SI/CVTSD2SI round per the MXCSR rounding control instead of truncating.
+            const auto decoded = decode_rm(rex);
+            const auto double_source = repeat_prefix == 0xf2;
+            const long double value =
+                decoded.rm.is_register
+                    ? (double_source
+                           ? static_cast<long double>(xmm_low_double(decoded.rm.register_index))
+                           : static_cast<long double>(xmm_low_float(decoded.rm.register_index)))
+                    : (double_source ? static_cast<long double>(std::bit_cast<double>(
+                                           memory_.read64(decoded.rm.address)))
+                                     : static_cast<long double>(std::bit_cast<float>(
+                                           memory_.read32(decoded.rm.address))));
+            const auto rounding = (mxcsr_ >> 13) & 3U;
+            double rounded = value;
+            switch (rounding) {
+            case 1: // down
+                rounded = std::floor(value);
+                break;
+            case 2: // up
+                rounded = std::ceil(value);
+                break;
+            case 3: // truncate
+                rounded = std::trunc(value);
+                break;
+            default: {
+                // Nearest-even computed without depending on the host FP environment.
+                const auto floored = std::floor(value);
+                const auto fraction = value - floored;
+                if (fraction > 0.5) {
+                    rounded = floored + 1.0;
+                } else if (fraction < 0.5) {
+                    rounded = floored;
+                } else {
+                    rounded = std::fmod(floored, 2.0) == 0.0 ? floored : floored + 1.0;
+                }
+                break;
+            }
+            }
+            std::uint64_t result;
+            if ((rex & 8) != 0) {
+                result = rounded >= -9223372036854775808.0L && rounded < 9223372036854775808.0L
+                             ? static_cast<std::uint64_t>(static_cast<std::int64_t>(rounded))
+                             : 0x8000000000000000ULL;
+            } else {
+                result = rounded >= -2147483648.0L && rounded <= 2147483647.0L
+                             ? static_cast<std::uint64_t>(static_cast<std::int32_t>(rounded))
+                             : 0x80000000ULL;
+            }
+            write_register(decoded.reg, (rex & 8) != 0 ? 64U : 32U, result);
+            return;
+        }
         if (second == 0x10 || second == 0x11) {
             const auto decoded = decode_rm(rex);
             if (repeat_prefix == 0xf3) {

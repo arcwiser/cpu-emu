@@ -4,6 +4,17 @@ A running record of what the coding agent changed while building CPUEmu, newest 
 emulator's own activity is visible through its logging system (see `README.md` → Logging);
 this file is the companion log of development decisions.
 
+## 2026-11-28 — Rounding scalar-double-to-integer conversion
+
+- Implemented `CVTSS2SI` and `CVTSD2SI` (`F3/F2 0F 2D`), which round per the MXCSR rounding
+  control (nearest-even, down, up, truncate) instead of truncating like their `0F 2C`
+  counterparts. Out-of-range and NaN sources store the integer indefinite value for both the
+  32-bit and 64-bit destination forms.
+- Added a machine-code regression covering nearest-even on 2.5/3.5/-2.5, all three MXCSR
+  rounding modes, 32-bit overflow, and NaN.
+
+## 2026-11-28 — MOVLPD/MOVHPD family
+
 ## 2026-11-28 — MOVLPD/MOVHPD family
 
 - Implemented the 66-prefixed half-quadword moves: `MOVLPD` load/store (low quadword) and
