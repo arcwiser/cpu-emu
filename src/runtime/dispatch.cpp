@@ -7644,6 +7644,39 @@ bool Runtime::dispatch(Cpu &cpu, std::uint32_t &exit_code, bool &exited) {
         cpu.set_reg(Rax, 0);
         finish_call(1);
         break;
+    case Api::JoyDeviceQuery: {
+        constexpr std::uint32_t joyerr_parms = 165;
+        constexpr std::uint32_t joyerr_unplugged = 167;
+        // No joystick backend exists; valid queries report an unplugged device and never write
+        // guest output buffers, mirroring the XInput adapters.
+        const auto identifier = static_cast<std::uint32_t>(argument(0));
+        if (thunk_name.ends_with("!joyGetDevCapsA")) {
+            const auto caps = argument(1);
+            const auto size = static_cast<std::uint32_t>(argument(2));
+            if (identifier > 15 || caps == 0 || size < sizeof(JOYCAPSA) ||
+                !cpu.memory().contains(caps, sizeof(JOYCAPSA))) {
+                cpu.set_reg(Rax, joyerr_parms);
+                finish_call(3);
+                break;
+            }
+            cpu.set_reg(Rax, joyerr_unplugged);
+            finish_call(3);
+            break;
+        }
+        const auto info = argument(1);
+        const auto output_size =
+            thunk_name.ends_with("!joyGetPosEx") ? sizeof(JOYINFOEX) : sizeof(JOYINFO);
+        const auto maximum_identifier = thunk_name.ends_with("!joyGetPosEx") ? 15U : 1U;
+        if (identifier > maximum_identifier || info == 0 ||
+            !cpu.memory().contains(info, output_size)) {
+            cpu.set_reg(Rax, joyerr_parms);
+            finish_call(2);
+            break;
+        }
+        cpu.set_reg(Rax, joyerr_unplugged);
+        finish_call(2);
+        break;
+    }
     case Api::ResolveDelayLoadedAPI: {
         const auto descriptor = cpu.reg(Rdx);
         const auto thunk_address = cpu.memory().read64(cpu.reg(Rsp) + 0x28);

@@ -939,6 +939,24 @@ int run_sync_selftest() {
           "sync selftest: report absent XInput controller without changing output");
     check(XInputGetState(0, nullptr) == ERROR_BAD_ARGUMENTS,
           "sync selftest: reject null XInput state output");
+    // The joystick family mirrors XInput: no backend means every valid query reports an
+    // unplugged device without touching guest output, and invalid parameters fail closed.
+    JOYINFO joy_info{};
+    joy_info.wXpos = 0x5a5a;
+    check(joyGetPos(0, &joy_info) == JOYERR_UNPLUGGED && joy_info.wXpos == 0x5a5a,
+          "sync selftest: report absent joystick without changing output");
+    check(joyGetPos(0, nullptr) == JOYERR_PARMS, "sync selftest: reject null joystick info output");
+    check(joyGetPos(99, &joy_info) == JOYERR_PARMS,
+          "sync selftest: reject invalid joystick identifier");
+    JOYINFOEX joy_info_ex{};
+    joy_info_ex.dwSize = sizeof(joy_info_ex);
+    check(joyGetPosEx(0, &joy_info_ex) == JOYERR_UNPLUGGED,
+          "sync selftest: report absent extended joystick");
+    JOYCAPSA joy_caps{};
+    check(joyGetDevCapsA(0, &joy_caps, sizeof(joy_caps)) == JOYERR_UNPLUGGED,
+          "sync selftest: report absent joystick capabilities");
+    check(joyGetDevCapsA(0, &joy_caps, 0) == JOYERR_PARMS,
+          "sync selftest: reject undersized joystick caps buffer");
 
     IDirect3D9Ex *direct3d = nullptr;
     const HRESULT direct3d_result = Direct3DCreate9Ex(D3D_SDK_VERSION, &direct3d);

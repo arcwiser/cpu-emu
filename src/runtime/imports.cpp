@@ -496,6 +496,8 @@ std::uint64_t Runtime::resolve_import(const std::string &module, const std::stri
         api = Api::D3DXCreateTextureFromFileInMemoryEx;
     } else if (name == "DirectInput8Create") {
         api = Api::DirectInputCreate;
+    } else if (name == "joyGetPos" || name == "joyGetPosEx" || name == "joyGetDevCapsA") {
+        api = Api::JoyDeviceQuery;
     } else if (name == "XInputGetState" ||
                (normalized_module.starts_with("xinput") && name == "#2")) {
         api = Api::XInputGetState;

@@ -187,6 +187,7 @@ enum class RuntimeApi {
     DirectInputCreate,
     DirectInputMethod,
     XInputGetState,
+    JoyDeviceQuery,
     XInputSetState,
     XInputGetCapabilities,
     XInputEnable,

@@ -4,6 +4,18 @@ A running record of what the coding agent changed while building CPUEmu, newest 
 emulator's own activity is visible through its logging system (see `README.md` → Logging);
 this file is the companion log of development decisions.
 
+## 2026-11-28 — Fail-closed joystick discovery
+
+- Added `joyGetPos`, `joyGetPosEx`, and `joyGetDevCapsA` adapters mirroring the XInput
+  policy: with no joystick backend, valid queries return `JOYERR_UNPLUGGED` and never write
+  guest output buffers, while null outputs, undersized capability buffers, and identifiers
+  beyond the architectural range return `JOYERR_PARMS` without touching guest memory.
+- Extended the Paint synchronization fixture with unplugged reports that verify the output
+  buffer is unchanged, null-output and invalid-identifier rejections, and an undersized
+  caps-buffer rejection. A recorded Undertale probe passed the cursor and x87 conversion
+  paths and stopped on `joyGetPos` in its per-frame input polling; it now reports the
+  absent device and continues.
+
 ## 2026-11-28 — x87 integer store family
 
 - Added `FIST`/`FISTP` for `m16int`, `m32int`, and `m64int` with control-word rounding
