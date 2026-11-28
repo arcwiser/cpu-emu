@@ -4,6 +4,23 @@ A running record of what the coding agent changed while building CPUEmu, newest 
 emulator's own activity is visible through its logging system (see `README.md` → Logging);
 this file is the companion log of development decisions.
 
+## 2026-11-28 — SSE compare-with-immediate family
+
+- Implemented `0F C2` across all four prefix spellings — `CMPPS` (four float lanes),
+  `CMPPD` (two double lanes), `CMPSS`, and `CMPSD` (scalar with untouched upper lanes) —
+  with all eight architectural predicates (EQ, LT, LE, UNORD, NEQ, NLT, NLE, ORD), register
+  and memory operands, and exact scalar lane preservation. Scalar memory operands read only
+  the bytes they architecturally access, and reserved predicates above 7 fail closed.
+- Added a machine-code regression covering the predicate set with non-equal values and NaN,
+  lane preservation for `CMPSS`, both packed-double lanes, four packed-single lanes, a
+  memory operand at a page boundary, and reserved-predicate rejection.
+- A recorded Undertale run with 40 delivered input rounds (clicks plus Z/Enter key presses)
+  executed the game's surface_set_target cycle and stopped on `CMPSD` in its vector math;
+  the probe's injected clicks also reached the guest window procedure, which called
+  `SetCapture` through the new adapter.
+
+## 2026-11-28 — Direct3D depth-stencil binding
+
 ## 2026-11-28 — Direct3D depth-stencil binding
 
 - Added `SetDepthStencilSurface` and `GetDepthStencilSurface` to the device proxy, following

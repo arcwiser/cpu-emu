@@ -2565,6 +2565,76 @@ void Cpu::step() {
             }
             return;
         }
+        if (second == 0xc2) { // CMPPS/CMPSS/CMPPD/CMPSD with an 8-bit predicate
+            const auto decoded = decode_rm(rex);
+            const auto predicate = fetch8();
+            if (predicate > 7) {
+                throw Error("unsupported SSE compare predicate");
+            }
+            // Scalar spellings only read the source operand they architecturally access.
+            const auto source = [&]() {
+                if (decoded.rm.is_register) {
+                    return xmm_[decoded.rm.register_index];
+                }
+                if (repeat_prefix == 0xf2) {
+                    return std::array<std::uint64_t, 2>{memory_.read64(decoded.rm.address), 0};
+                }
+                if (repeat_prefix == 0xf3) {
+                    return std::array<std::uint64_t, 2>{memory_.read32(decoded.rm.address), 0};
+                }
+                return std::array<std::uint64_t, 2>{memory_.read64(decoded.rm.address),
+                                                    memory_.read64(decoded.rm.address + 8)};
+            }();
+            auto &destination = xmm_[decoded.reg];
+            const auto compare = [](long double left, long double right, std::uint8_t select) {
+                switch (select) {
+                case 0: // EQ
+                    return left == right;
+                case 1: // LT
+                    return left < right;
+                case 2: // LE
+                    return left <= right;
+                case 3: // UNORD
+                    return std::isnan(left) || std::isnan(right);
+                case 4: // NEQ
+                    return left != right;
+                case 5: // NLT
+                    return !(left < right);
+                case 6: // NLE
+                    return !(left <= right);
+                default: // ORD
+                    return !std::isnan(left) && !std::isnan(right);
+                }
+            };
+            // Prefix geometry: no prefix is CMPPS (four float lanes), 66 is CMPPD (two double
+            // lanes), F3 is scalar single, and F2 is scalar double.
+            const auto lane_bits = operand16 || repeat_prefix == 0xf2 ? 64U : 32U;
+            const auto lane_count =
+                repeat_prefix == 0 ? 4U : (operand16 || repeat_prefix == 0xf2 ? 2U : 1U);
+            for (unsigned lane = 0; lane < lane_count; ++lane) {
+                const auto shift = lane * lane_bits;
+                const auto half = shift / 64;
+                const auto offset = shift % 64;
+                long double left = 0;
+                long double right = 0;
+                if (lane_bits == 32) {
+                    const auto destination_bits =
+                        static_cast<std::uint32_t>((destination[half] >> offset) & 0xffffffffULL);
+                    const auto source_bits =
+                        static_cast<std::uint32_t>((source[half] >> offset) & 0xffffffffULL);
+                    left = std::bit_cast<float>(destination_bits);
+                    right = std::bit_cast<float>(source_bits);
+                } else {
+                    left = std::bit_cast<double>(destination[half]);
+                    right = std::bit_cast<double>(source[half]);
+                }
+                const auto matched = compare(left, right, predicate);
+                const std::uint64_t lane_mask = lane_bits == 32 ? 0xffffffffULL : ~0ULL;
+                const std::uint64_t replacement = matched ? lane_mask << offset : 0;
+                destination[half] = (destination[half] & ~(lane_mask << offset)) | replacement;
+            }
+            return;
+        }
         if (second == 0xd7 && operand16) { // PMOVMSKB
             const auto decoded = decode_rm(rex);
             if (!decoded.rm.is_register) {

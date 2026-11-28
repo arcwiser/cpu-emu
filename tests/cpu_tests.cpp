@@ -835,6 +835,124 @@ void test_x87_fpatan() {
     require(rejected, "x87 FPATAN rejects stack underflow");
 }
 
+void test_sse_compares() {
+    constexpr std::uint64_t code_address = 0x200000000ULL;
+    constexpr std::uint64_t data_address = 0x300000000ULL;
+    winemu::Memory memory;
+    memory.map(code_address, 0x1000, winemu::Read | winemu::Write | winemu::Execute, "code");
+    memory.map(data_address, 0x1000, winemu::Read | winemu::Write, "data");
+    winemu::Cpu cpu(memory);
+    const auto run = [&](const std::vector<std::uint8_t> &code, unsigned instructions) {
+        memory.write(code_address, code);
+        cpu.reset(code_address, data_address + 0xff8);
+        cpu.set_reg(winemu::Rdi, data_address);
+        for (unsigned instruction = 0; instruction < instructions; ++instruction) {
+            cpu.step();
+        }
+        return std::make_pair(memory.read64(data_address + 0x20),
+                              memory.read64(data_address + 0x28));
+    };
+    const auto write_doubles = [&](double low, double high) {
+        memory.write64(data_address, std::bit_cast<std::uint64_t>(low));
+        memory.write64(data_address + 8, std::bit_cast<std::uint64_t>(high));
+    };
+    const auto write_doubles_pair = [&](double first, double second) {
+        memory.write64(data_address + 0x10, std::bit_cast<std::uint64_t>(first));
+        memory.write64(data_address + 0x18, std::bit_cast<std::uint64_t>(second));
+    };
+
+    // Scalar double compares across the predicate set.
+    const std::vector<std::uint8_t> cmpsd_eq{0xf2, 0x0f, 0x10, 0x07, 0xf2, 0x0f, 0x10,
+                                             0x4f, 0x08, 0xf2, 0x0f, 0xc2, 0xc1, 0x00,
+                                             0xf3, 0x0f, 0x7f, 0x47, 0x20};
+    write_doubles(2.0, 0.0);
+    write_doubles_pair(3.0, 0.0);
+    auto result = run(cmpsd_eq, 4);
+    require(result.first == 0, "CMPSD EQ is false for 2.0/3.0");
+    const std::vector<std::uint8_t> cmpsd_nle{0xf2, 0x0f, 0x10, 0x07, 0xf2, 0x0f, 0x10,
+                                              0x4f, 0x08, 0xf2, 0x0f, 0xc2, 0xc1, 0x06,
+                                              0xf3, 0x0f, 0x7f, 0x47, 0x20};
+    result = run(cmpsd_nle, 4);
+    require(result.first == ~0ULL, "CMPSD NLE is true for 2.0/3.0");
+    write_doubles(std::numeric_limits<double>::quiet_NaN(), 0.0);
+    const std::vector<std::uint8_t> cmpsd_unord{0xf2, 0x0f, 0x10, 0x07, 0xf2, 0x0f, 0x10,
+                                                0x4f, 0x08, 0xf2, 0x0f, 0xc2, 0xc1, 0x03,
+                                                0xf3, 0x0f, 0x7f, 0x47, 0x20};
+    result = run(cmpsd_unord, 4);
+    require(result.first == ~0ULL, "CMPSD UNORD is true for NaN");
+    const std::vector<std::uint8_t> cmpsd_ord{0xf2, 0x0f, 0x10, 0x07, 0xf2, 0x0f, 0x10,
+                                              0x4f, 0x08, 0xf2, 0x0f, 0xc2, 0xc1, 0x07,
+                                              0xf3, 0x0f, 0x7f, 0x47, 0x20};
+    result = run(cmpsd_ord, 4);
+    require(result.first == 0, "CMPSD ORD is false for NaN");
+
+    // Scalar single compares preserve the untouched destination lanes.
+    const auto write_floats = [&](std::uint32_t lane0, std::uint32_t lane1, std::uint32_t lane2,
+                                  std::uint32_t lane3) {
+        memory.write32(data_address, lane0);
+        memory.write32(data_address + 4, lane1);
+        memory.write32(data_address + 8, lane2);
+        memory.write32(data_address + 12, lane3);
+    };
+    const auto single = std::bit_cast<std::uint32_t>(2.0f);
+    write_floats(std::bit_cast<std::uint32_t>(1.0f), 0x41100000U, 0x41100000U, 0x41100000U);
+    memory.write32(data_address + 0x10, single);
+    const std::vector<std::uint8_t> cmpss_lt{0x0f, 0x10, 0x07, 0xf3, 0x0f, 0x10, 0x4f, 0x10, 0xf3,
+                                             0x0f, 0xc2, 0xc1, 0x01, 0xf3, 0x0f, 0x7f, 0x47, 0x20};
+    result = run(cmpss_lt, 4);
+    require(result.first == 0x41100000'ffffffffULL, "CMPSS LT sets the first lane");
+    require(result.second == 0x41100000'41100000ULL, "CMPSS preserves the upper lanes");
+
+    // Packed double and single compares fill every lane with the mask.
+    write_doubles(1.0, 5.0);
+    write_doubles_pair(2.0, 4.0);
+    const std::vector<std::uint8_t> cmppd_le{0x66, 0x0f, 0x10, 0x07, 0x66, 0x0f, 0x10,
+                                             0x4f, 0x10, 0x66, 0x0f, 0xc2, 0xc1, 0x02,
+                                             0xf3, 0x0f, 0x7f, 0x47, 0x20};
+    result = run(cmppd_le, 4);
+    require(result.first == ~0ULL && result.second == 0, "CMPPD LE compares both lanes");
+    const auto single_pair = std::bit_cast<std::uint32_t>(1.0f);
+    const auto single_other = std::bit_cast<std::uint32_t>(2.0f);
+    const auto single_wide = std::bit_cast<std::uint32_t>(5.0f);
+    const auto single_narrow = std::bit_cast<std::uint32_t>(4.0f);
+    write_floats(single_pair, single_wide, single_pair, single_wide);
+    memory.write32(data_address + 0x10, single_other);
+    memory.write32(data_address + 0x14, single_narrow);
+    memory.write32(data_address + 0x18, single_other);
+    memory.write32(data_address + 0x1c, single_narrow);
+    const std::vector<std::uint8_t> cmpps_le{0x0f, 0x10, 0x07, 0x0f, 0x10, 0x4f, 0x10, 0x0f,
+                                             0xc2, 0xc1, 0x02, 0xf3, 0x0f, 0x7f, 0x47, 0x20};
+    result = run(cmpps_le, 4);
+    require(result.first == 0x00000000'ffffffffULL, "CMPPS LE fills the low half per lane");
+    require(result.second == 0x00000000'ffffffffULL, "CMPPS LE fills the high half per lane");
+
+    // A scalar double compare with a memory operand reads only its eight bytes.
+    memory.write64(data_address + 0xff0, std::bit_cast<std::uint64_t>(4.0));
+    const std::vector<std::uint8_t> cmpsd_memory{
+        0xf2, 0x0f, 0x10, 0x07,                               // movsd xmm0, [rdi]
+        0xf2, 0x0f, 0xc2, 0x87, 0xf0, 0x0f, 0x00, 0x00, 0x01, // cmpsd xmm0, [rdi+0ff0h], 1
+        0xf3, 0x0f, 0x7f, 0x47, 0x20};                        // movdqu [rdi+20h], xmm0
+    write_doubles(2.0, 0.0);
+    result = run(cmpsd_memory, 3);
+    require(result.first == ~0ULL, "CMPSD memory operand compares at a page boundary");
+
+    // Predicates above 7 are architecturally invalid.
+    const std::vector<std::uint8_t> cmpsd_bad{0xf2, 0x0f, 0x10, 0x07, 0xf2, 0x0f, 0x10,
+                                              0x4f, 0x08, 0xf2, 0x0f, 0xc2, 0xc1, 0x08};
+    memory.write(code_address, cmpsd_bad);
+    cpu.reset(code_address, data_address + 0xff8);
+    cpu.set_reg(winemu::Rdi, data_address);
+    bool rejected = false;
+    try {
+        for (unsigned instruction = 0; instruction < 3; ++instruction) {
+            cpu.step();
+        }
+    } catch (const winemu::Error &) {
+        rejected = true;
+    }
+    require(rejected, "CMPSD rejects reserved predicates");
+}
+
 void test_packed_float_conversions() {
     constexpr std::uint64_t code_address = 0x200000000ULL;
     constexpr std::uint64_t data_address = 0x300000000ULL;
