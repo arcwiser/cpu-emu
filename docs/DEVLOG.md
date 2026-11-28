@@ -4,6 +4,20 @@ A running record of what the coding agent changed while building CPUEmu, newest 
 emulator's own activity is visible through its logging system (see `README.md` → Logging);
 this file is the companion log of development decisions.
 
+## 2026-11-28 — x87 integer store family
+
+- Added `FIST`/`FISTP` for `m16int`, `m32int`, and `m64int` with control-word rounding
+  (nearest-even, down, up, truncate). Out-of-range and NaN sources store the architectural
+  integer indefinite value and set the invalid-operation status flag, matching the masked
+  response; `FISTP` pops even when the masked overflow path fires, and an empty stack fails
+  closed with an underflow error.
+- Added a machine-code regression covering nearest/down/up/truncate rounding, negative
+  values, m16/m32/m64 widths, stack retention for `FIST` versus pop for `FISTP`, the
+  indefinite value with its status flag on overflow and NaN, and underflow rejection.
+- A recorded Undertale probe reached 1,174,054,809 interpreted instructions across startup,
+  the first rendered frames, and the post-decode input path before stopping on
+  `FISTP m32int` in its audio/format conversion code; it now executes that instruction.
+
 ## 2026-11-28 — Runtime-validated window geometry and z-order
 
 - Added `SetWindowPos` as a runtime-validated adapter: both the moved window and a

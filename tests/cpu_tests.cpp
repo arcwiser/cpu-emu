@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <limits>
 #include <numbers>
+#include <vector>
 
 namespace winemu::tests {
 
@@ -713,6 +714,81 @@ void test_x87_integer_arithmetic() {
     };
     require((compare(0x57) & 0x4500) == 0x4000, "x87 FICOM m32int equal status");
     require((compare(0x5f) & 0x7800) == 0x4000, "x87 FICOMP m32int status and pop");
+}
+
+void test_x87_integer_store() {
+    constexpr std::uint64_t code_address = 0x200000000ULL;
+    constexpr std::uint64_t data_address = 0x300000000ULL;
+    winemu::Memory memory;
+    memory.map(code_address, 0x1000, winemu::Read | winemu::Write | winemu::Execute, "code");
+    memory.map(data_address, 0x1000, winemu::Read | winemu::Write, "data");
+    winemu::Cpu cpu(memory);
+    // Every case reloads the control word, loads one value, executes the store form, and
+    // reports the status word so stack depth and exception flags are observable.
+    const auto run = [&](const std::vector<std::uint8_t> &code, std::uint16_t control, double value,
+                         unsigned instructions) {
+        memory.write16(data_address, control);
+        memory.write64(data_address + 8, std::bit_cast<std::uint64_t>(value));
+        memory.write(code_address, code);
+        cpu.reset(code_address, data_address + 0xff8);
+        cpu.set_reg(winemu::Rdi, data_address);
+        for (unsigned instruction = 0; instruction < instructions; ++instruction) {
+            cpu.step();
+        }
+        return static_cast<std::uint16_t>(cpu.reg(winemu::Rax));
+    };
+    const std::vector<std::uint8_t> fistp32{0xd9, 0x2f, 0xdd, 0x47, 0x08,
+                                            0xdb, 0x5f, 0x10, 0xdf, 0xe0};
+    const std::vector<std::uint8_t> fist32{0xd9, 0x2f, 0xdd, 0x47, 0x08,
+                                           0xdb, 0x57, 0x10, 0xdf, 0xe0};
+    const std::vector<std::uint8_t> fistp16{0xd9, 0x2f, 0xdd, 0x47, 0x08,
+                                            0xdf, 0x5f, 0x12, 0xdf, 0xe0};
+    const std::vector<std::uint8_t> fist16{0xd9, 0x2f, 0xdd, 0x47, 0x08,
+                                           0xdf, 0x57, 0x12, 0xdf, 0xe0};
+    const std::vector<std::uint8_t> fistp64{0xd9, 0x2f, 0xdd, 0x47, 0x08,
+                                            0xdf, 0x7f, 0x18, 0xdf, 0xe0};
+
+    run(fistp32, 0x037f, 2.5, 4);
+    require(memory.read32(data_address + 0x10) == 2, "x87 FISTP m32int nearest-even");
+    require((cpu.reg(winemu::Rax) & 0x3800) == 0, "x87 FISTP m32int pops the stack");
+    run(fist32, 0x037f, 2.5, 4);
+    require(memory.read32(data_address + 0x10) == 2, "x87 FIST m32int stores");
+    require((cpu.reg(winemu::Rax) & 0x3800) == 0x3800, "x87 FIST m32int keeps the stack");
+    run(fistp32, 0x077f, 2.5, 4);
+    require(memory.read32(data_address + 0x10) == 2, "x87 FISTP m32int round-down");
+    run(fistp32, 0x0b7f, 2.25, 4);
+    require(memory.read32(data_address + 0x10) == 3, "x87 FISTP m32int round-up");
+    run(fistp32, 0x0f7f, 2.75, 4);
+    require(memory.read32(data_address + 0x10) == 2, "x87 FISTP m32int truncate");
+    run(fistp32, 0x037f, -2.5, 4);
+    require(memory.read32(data_address + 0x10) == 0xfffffffeU, "x87 FISTP m32int negative");
+    run(fistp16, 0x037f, 12.75, 4);
+    require(memory.read16(data_address + 0x12) == 13, "x87 FISTP m16int nearest-even");
+    run(fist16, 0x037f, 12.75, 4);
+    require(memory.read16(data_address + 0x12) == 13, "x87 FIST m16int stores");
+    require((cpu.reg(winemu::Rax) & 0x3800) == 0x3800, "x87 FIST m16int keeps the stack");
+    run(fistp64, 0x037f, 1234567890123.0, 4);
+    require(memory.read64(data_address + 0x18) == 1234567890123ULL, "x87 FISTP m64int");
+    const auto overflow = run(fistp32, 0x037f, 1e30, 4);
+    require(memory.read32(data_address + 0x10) == 0x80000000U,
+            "x87 FISTP m32int stores integer indefinite on overflow");
+    require((overflow & 0x01) != 0, "x87 FISTP m32int sets the invalid-operation flag");
+    require((overflow & 0x3800) == 0, "x87 FISTP m32int pops on masked overflow");
+    run(fistp32, 0x037f, std::numeric_limits<double>::quiet_NaN(), 4);
+    require(memory.read32(data_address + 0x10) == 0x80000000U,
+            "x87 FISTP m32int stores integer indefinite for NaN");
+
+    const std::vector<std::uint8_t> underflow{0xdb, 0x57, 0x10};
+    memory.write(code_address, underflow);
+    cpu.reset(code_address, data_address + 0xff8);
+    cpu.set_reg(winemu::Rdi, data_address);
+    bool rejected = false;
+    try {
+        cpu.step();
+    } catch (const winemu::Error &) {
+        rejected = true;
+    }
+    require(rejected, "x87 FIST rejects stack underflow");
 }
 
 void test_x87_fpatan() {

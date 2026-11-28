@@ -108,9 +108,9 @@ The x87 stack and control word are independent state; they are not aliases of XM
 | 🟧 | `FADD`, `FMUL`, `FSUB`, reverse subtract, `FDIV`, reverse divide in D8 ST(0)/single-memory and DC ST(i)/double-memory forms; D8/DC `FCOM`/`FCOMP` register and memory forms |
 | 🟧 | `FIADD`, `FIMUL`, `FICOM`, `FICOMP`, `FISUB`, `FISUBR`, `FIDIV`, `FIDIVR` for signed `m32int` operands (`DA /0`–`/7`) |
 | 🟧 | `FADDP`, `FMULP`, `FSUBP`, `FSUBRP`, `FDIVP`, `FDIVRP`, `FCHS`, `FABS`, `FSQRT`, `FRNDINT`, `FSIN`, `FCOS`, `FPATAN` |
-| 🟧 | `FILD m32int`, `FILD m64int`, `FISTP m64int` with control-word rounding |
+| 🟧 | `FILD m32int`, `FILD m64int`; `FIST`/`FISTP` for `m16int`, `m32int`, and `m64int` with control-word rounding and the masked integer-indefinite overflow response |
 | 🟧 | `FLDCW`, `FNSTCW`, `FNSTSW AX`, `FNCLEX`, `FNINIT`, `WAIT` |
-| ⬜ | Remaining comparison and integer-conversion encodings, 80-bit memory values, BCD, remainder, remaining transcendental and exception semantics |
+| ⬜ | Remaining comparison encodings, `FISTTP`, 80-bit memory values, BCD, remainder, remaining transcendental and exception semantics |
 
 ## SIMD and packed integer coverage
 

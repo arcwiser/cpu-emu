@@ -833,6 +833,26 @@ void Cpu::step() {
                 static_cast<std::int32_t>(memory_.read32(decoded.rm.address))));
             return;
         }
+        if (!decoded.rm.is_register &&
+            ((decoded.reg & 7) == 2 || (decoded.reg & 7) == 3)) { // FIST/FISTP m32int
+            if (x87_depth_ == 0) {
+                throw Error("x87 stack underflow");
+            }
+            const auto rounded = x87_round(x87_[0]);
+            if (!(rounded >= -2147483648.0L && rounded <= 2147483647.0L)) {
+                // Masked invalid response: store the integer indefinite value and raise the
+                // status flag. CPUEmu does not deliver unmasked x87 faults.
+                memory_.write32(decoded.rm.address, 0x80000000U);
+                x87_status_ |= 0x01;
+            } else {
+                memory_.write32(decoded.rm.address,
+                                static_cast<std::uint32_t>(static_cast<std::int32_t>(rounded)));
+            }
+            if ((decoded.reg & 7) == 3) {
+                x87_pop();
+            }
+            return;
+        }
         if (decoded.rm.is_register && (decoded.reg & 7) == 4 && decoded.rm.register_index == Rdx) {
             // FNCLEX clears pending x87 exception state. CPUEmu does not defer x87 exceptions.
             x87_status_ &= 0x4700;
@@ -1005,11 +1025,34 @@ void Cpu::step() {
                 static_cast<std::int64_t>(memory_.read64(decoded.rm.address))));
             return;
         }
-        if (!decoded.rm.is_register && (decoded.reg & 7) == 7 && x87_depth_ != 0) { // FISTP m64
+        if (!decoded.rm.is_register &&
+            ((decoded.reg & 7) == 2 || (decoded.reg & 7) == 3 ||
+             (decoded.reg & 7) == 7)) { // FIST m16int / FISTP m16int / FISTP m64int
+            if (x87_depth_ == 0) {
+                throw Error("x87 stack underflow");
+            }
+            const auto operation = decoded.reg & 7;
             const auto rounded = x87_round(x87_[0]);
-            memory_.write64(decoded.rm.address,
-                            static_cast<std::uint64_t>(static_cast<std::int64_t>(rounded)));
-            x87_pop();
+            if (operation == 7) {
+                if (!(rounded >= -9223372036854775808.0L && rounded < 9223372036854775808.0L)) {
+                    memory_.write64(decoded.rm.address, 0x8000000000000000ULL);
+                    x87_status_ |= 0x01;
+                } else {
+                    memory_.write64(decoded.rm.address,
+                                    static_cast<std::uint64_t>(static_cast<std::int64_t>(rounded)));
+                }
+            } else {
+                if (!(rounded >= -32768.0L && rounded <= 32767.0L)) {
+                    memory_.write16(decoded.rm.address, 0x8000U);
+                    x87_status_ |= 0x01;
+                } else {
+                    memory_.write16(decoded.rm.address,
+                                    static_cast<std::uint16_t>(static_cast<std::int16_t>(rounded)));
+                }
+            }
+            if (operation != 2) {
+                x87_pop();
+            }
             return;
         }
         throw Error("unsupported x87 DF instruction");
