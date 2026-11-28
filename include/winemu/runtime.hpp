@@ -236,7 +236,11 @@ class Runtime {
     struct Direct3DSurface9Object {
         void *host;
         std::uint32_t references;
+        // Exactly one owner is set: texture-level surfaces retain their guest texture, while
+        // device-owned surfaces (back buffer, render target) retain their guest device. The
+        // retained owner keeps the guest parent object alive for the surface's lifetime.
         std::uint64_t texture;
+        std::uint64_t device;
     };
     std::uint64_t direct3d_surface9_vtable_ = 0;
     std::unordered_map<std::uint64_t, Direct3DSurface9Object> direct3d_surface9_objects_;

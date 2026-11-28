@@ -1385,6 +1385,60 @@ int run_sync_selftest() {
             check(FAILED(base_device->CreateIndexBuffer(12, 0, D3DFMT_INDEX16, D3DPOOL_DEFAULT,
                                                         nullptr, nullptr)),
                   "sync selftest: reject null Direct3D index buffer output");
+            // Back buffers and render targets are device-owned surface proxies: they retain the
+            // device instead of a texture and never expose a native surface pointer.
+            IDirect3DSurface9 *back_buffer = nullptr;
+            check(SUCCEEDED(
+                      base_device->GetBackBuffer(0, 0, D3DBACKBUFFER_TYPE_MONO, &back_buffer)) &&
+                      back_buffer != nullptr,
+                  "sync selftest: acquire Direct3D back-buffer surface proxy");
+            if (back_buffer != nullptr) {
+                IDirect3DDevice9 *back_device = nullptr;
+                check(SUCCEEDED(back_buffer->GetDevice(&back_device)) && back_device == base_device,
+                      "sync selftest: retain Direct3D back-buffer device owner");
+                if (back_device != nullptr) {
+                    back_device->Release();
+                }
+                IDirect3DTexture9 *back_container = nullptr;
+                check(back_buffer->GetContainer(__uuidof(IDirect3DTexture9),
+                                                reinterpret_cast<void **>(&back_container)) ==
+                              E_NOINTERFACE &&
+                          back_container == nullptr,
+                      "sync selftest: reject Direct3D back-buffer texture container");
+                D3DSURFACE_DESC back_description{};
+                check(SUCCEEDED(back_buffer->GetDesc(&back_description)) &&
+                          back_description.Type == D3DRTYPE_SURFACE,
+                      "sync selftest: query Direct3D back-buffer description");
+                check(SUCCEEDED(base_device->SetRenderTarget(0, back_buffer)),
+                      "sync selftest: bind Direct3D back buffer as render target");
+                back_buffer->Release();
+            }
+            IDirect3DSurface9 *missing_back_buffer = nullptr;
+            check(FAILED(base_device->GetBackBuffer(0, 1, D3DBACKBUFFER_TYPE_MONO,
+                                                    &missing_back_buffer)) &&
+                      missing_back_buffer == nullptr,
+                  "sync selftest: reject missing Direct3D back buffer");
+            check(FAILED(base_device->GetBackBuffer(0, 0, D3DBACKBUFFER_TYPE_MONO, nullptr)),
+                  "sync selftest: reject null Direct3D back-buffer output");
+            IDirect3DSurface9 *current_target = nullptr;
+            check(SUCCEEDED(base_device->GetRenderTarget(0, &current_target)) &&
+                      current_target != nullptr,
+                  "sync selftest: query Direct3D render target surface proxy");
+            if (current_target != nullptr) {
+                IDirect3DDevice9 *target_device = nullptr;
+                check(SUCCEEDED(current_target->GetDevice(&target_device)) &&
+                          target_device == base_device,
+                      "sync selftest: retain Direct3D render-target device owner");
+                if (target_device != nullptr) {
+                    target_device->Release();
+                }
+                current_target->Release();
+            }
+            check(FAILED(base_device->GetRenderTarget(0, nullptr)),
+                  "sync selftest: reject null Direct3D render-target output");
+            check(FAILED(base_device->SetRenderTarget(
+                      0, reinterpret_cast<IDirect3DSurface9 *>(static_cast<std::uintptr_t>(1)))),
+                  "sync selftest: reject unknown Direct3D render target proxy");
             void *unsupported_device_interface = reinterpret_cast<void *>(1);
             check(base_device->QueryInterface(__uuidof(IDirect3DTexture9),
                                               &unsupported_device_interface) == E_NOINTERFACE &&

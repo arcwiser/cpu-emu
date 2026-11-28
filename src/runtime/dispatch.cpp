@@ -237,7 +237,8 @@ bool Runtime::dispatch(Cpu &cpu, std::uint32_t &exit_code, bool &exited) {
         return guest_texture;
     };
     const auto wrap_direct3d_surface = [&](IDirect3DSurface9 *host_surface,
-                                           std::uint64_t guest_texture) {
+                                           std::uint64_t owner_texture,
+                                           std::uint64_t owner_device) {
         const auto pointer_size = guest_is_64_bit_ ? 8U : 4U;
         if (direct3d_surface9_vtable_ == 0) {
             constexpr std::uint32_t method_count = 17;
@@ -251,16 +252,25 @@ bool Runtime::dispatch(Cpu &cpu, std::uint32_t &exit_code, bool &exited) {
                 write_guest_pointer(direct3d_surface9_vtable_ + method * pointer_size, thunk);
             }
         }
-        auto texture = direct3d_texture9_objects_.find(guest_texture);
-        if (texture == direct3d_texture9_objects_.end()) {
-            throw Error("Direct3D surface has no guest texture owner");
+        if (owner_texture != 0) {
+            auto texture = direct3d_texture9_objects_.find(owner_texture);
+            if (texture == direct3d_texture9_objects_.end()) {
+                throw Error("Direct3D surface has no guest texture owner");
+            }
+            static_cast<IDirect3DTexture9 *>(texture->second.host)->AddRef();
+            ++texture->second.references;
+        } else {
+            auto device = direct3d_device9_objects_.find(owner_device);
+            if (device == direct3d_device9_objects_.end()) {
+                throw Error("Direct3D surface has no guest device owner");
+            }
+            static_cast<IDirect3DDevice9 *>(device->second.host)->AddRef();
+            ++device->second.references;
         }
         const auto guest_surface = allocate(pointer_size);
         write_guest_pointer(guest_surface, direct3d_surface9_vtable_);
-        static_cast<IDirect3DTexture9 *>(texture->second.host)->AddRef();
-        ++texture->second.references;
-        direct3d_surface9_objects_.emplace(guest_surface,
-                                           Direct3DSurface9Object{host_surface, 1, guest_texture});
+        direct3d_surface9_objects_.emplace(
+            guest_surface, Direct3DSurface9Object{host_surface, 1, owner_texture, owner_device});
         return guest_surface;
     };
     const auto wrap_direct3d_buffer = [&](void *host_buffer, std::uint64_t guest_device,
@@ -5446,6 +5456,30 @@ bool Runtime::dispatch(Cpu &cpu, std::uint32_t &exit_code, bool &exited) {
             }
             break;
         }
+        case 18: {
+            const auto output = argument(4);
+            if (output == 0 || !cpu.memory().contains(output, pointer_size)) {
+                result = invalid_argument;
+                break;
+            }
+            write_pointer(output, 0);
+            if (static_cast<UINT>(argument(1)) != 0) {
+                // Only the implicit swap chain is owned by this proxy; explicit swap chains are
+                // still refused rather than wrapped without a lifetime-aware adapter.
+                result = invalid_argument;
+                break;
+            }
+            IDirect3DSurface9 *host_surface = nullptr;
+            result = static_cast<std::uint32_t>(host_device->GetBackBuffer(
+                0, static_cast<UINT>(argument(2)), static_cast<D3DBACKBUFFER_TYPE>(argument(3)),
+                &host_surface));
+            if (SUCCEEDED(static_cast<HRESULT>(result)) && host_surface != nullptr) {
+                write_pointer(output, wrap_direct3d_surface(host_surface, 0, guest_device));
+            } else if (host_surface != nullptr) {
+                host_surface->Release();
+            }
+            break;
+        }
         case 19: {
             const auto output = argument(2);
             if (output == 0 || !cpu.memory().contains(output, sizeof(D3DRASTER_STATUS))) {
@@ -5541,6 +5575,39 @@ bool Runtime::dispatch(Cpu &cpu, std::uint32_t &exit_code, bool &exited) {
             result = static_cast<std::uint32_t>(host_device->UpdateTexture(
                 static_cast<IDirect3DTexture9 *>(source->second.host),
                 static_cast<IDirect3DTexture9 *>(destination->second.host)));
+            break;
+        }
+        case 37: {
+            // The render target argument is an untrusted guest key; only surfaces this runtime
+            // wrapped are ever forwarded to the host device.
+            IDirect3DSurface9 *host_render_target = nullptr;
+            if (argument(2) != 0) {
+                const auto surface = direct3d_surface9_objects_.find(argument(2));
+                if (surface == direct3d_surface9_objects_.end()) {
+                    result = invalid_argument;
+                    break;
+                }
+                host_render_target = static_cast<IDirect3DSurface9 *>(surface->second.host);
+            }
+            result = static_cast<std::uint32_t>(
+                host_device->SetRenderTarget(static_cast<DWORD>(argument(1)), host_render_target));
+            break;
+        }
+        case 38: {
+            const auto output = argument(2);
+            if (output == 0 || !cpu.memory().contains(output, pointer_size)) {
+                result = invalid_argument;
+                break;
+            }
+            write_pointer(output, 0);
+            IDirect3DSurface9 *host_surface = nullptr;
+            result = static_cast<std::uint32_t>(
+                host_device->GetRenderTarget(static_cast<DWORD>(argument(1)), &host_surface));
+            if (SUCCEEDED(static_cast<HRESULT>(result)) && host_surface != nullptr) {
+                write_pointer(output, wrap_direct3d_surface(host_surface, 0, guest_device));
+            } else if (host_surface != nullptr) {
+                host_surface->Release();
+            }
             break;
         }
         case 41:
@@ -6053,7 +6120,9 @@ bool Runtime::dispatch(Cpu &cpu, std::uint32_t &exit_code, bool &exited) {
                 result = static_cast<std::uint32_t>(
                     host_texture->GetSurfaceLevel(static_cast<UINT>(argument(1)), &host_surface));
                 if (SUCCEEDED(static_cast<HRESULT>(result)) && host_surface != nullptr) {
-                    write_guest_pointer(output, wrap_direct3d_surface(host_surface, guest_texture));
+                    write_guest_pointer(output,
+                                        wrap_direct3d_surface(host_surface, guest_texture,
+                                                              object_iterator->second.device));
                 } else if (host_surface != nullptr) {
                     host_surface->Release();
                 }
@@ -6303,16 +6372,25 @@ bool Runtime::dispatch(Cpu &cpu, std::uint32_t &exit_code, bool &exited) {
         case 2: {
             result = host_surface->Release();
             if (--object->second.references == 0) {
-                if (auto texture = direct3d_texture9_objects_.find(object->second.texture);
-                    texture != direct3d_texture9_objects_.end()) {
-                    auto *host_texture = static_cast<IDirect3DTexture9 *>(texture->second.host);
-                    if (texture->second.references == 1 && texture->second.host_locked != nullptr) {
-                        host_texture->UnlockRect(texture->second.locked_level);
-                        texture->second.host_locked = nullptr;
+                if (object->second.texture != 0) {
+                    if (auto texture = direct3d_texture9_objects_.find(object->second.texture);
+                        texture != direct3d_texture9_objects_.end()) {
+                        auto *host_texture = static_cast<IDirect3DTexture9 *>(texture->second.host);
+                        if (texture->second.references == 1 &&
+                            texture->second.host_locked != nullptr) {
+                            host_texture->UnlockRect(texture->second.locked_level);
+                            texture->second.host_locked = nullptr;
+                        }
+                        host_texture->Release();
+                        if (--texture->second.references == 0) {
+                            direct3d_texture9_objects_.erase(texture);
+                        }
                     }
-                    host_texture->Release();
-                    if (--texture->second.references == 0) {
-                        direct3d_texture9_objects_.erase(texture);
+                } else if (auto device = direct3d_device9_objects_.find(object->second.device);
+                           device != direct3d_device9_objects_.end()) {
+                    static_cast<IDirect3DDevice9 *>(device->second.host)->Release();
+                    if (--device->second.references == 0) {
+                        direct3d_device9_objects_.erase(device);
                     }
                 }
                 direct3d_surface9_objects_.erase(object);
@@ -6321,10 +6399,7 @@ bool Runtime::dispatch(Cpu &cpu, std::uint32_t &exit_code, bool &exited) {
         }
         case 3: {
             const auto output = argument(1);
-            auto texture = direct3d_texture9_objects_.find(object->second.texture);
-            auto device = texture == direct3d_texture9_objects_.end()
-                              ? direct3d_device9_objects_.end()
-                              : direct3d_device9_objects_.find(texture->second.device);
+            auto device = direct3d_device9_objects_.find(object->second.device);
             if (output == 0 || !cpu.memory().contains(output, pointer_size) ||
                 device == direct3d_device9_objects_.end()) {
                 result = invalid_argument;
@@ -6353,11 +6428,9 @@ bool Runtime::dispatch(Cpu &cpu, std::uint32_t &exit_code, bool &exited) {
         case 11: {
             const auto iid_address = argument(1);
             const auto output = argument(2);
-            auto texture = direct3d_texture9_objects_.find(object->second.texture);
             if (iid_address == 0 || output == 0 ||
                 !cpu.memory().contains(iid_address, sizeof(GUID)) ||
-                !cpu.memory().contains(output, pointer_size) ||
-                texture == direct3d_texture9_objects_.end()) {
+                !cpu.memory().contains(output, pointer_size)) {
                 result = invalid_argument;
                 break;
             }
@@ -6368,6 +6441,14 @@ bool Runtime::dispatch(Cpu &cpu, std::uint32_t &exit_code, bool &exited) {
             if (!IsEqualGUID(iid, IID_IUnknown) && !IsEqualGUID(iid, IID_IDirect3DResource9) &&
                 !IsEqualGUID(iid, IID_IDirect3DBaseTexture9) &&
                 !IsEqualGUID(iid, IID_IDirect3DTexture9)) {
+                result = no_interface;
+                break;
+            }
+            auto texture = direct3d_texture9_objects_.find(object->second.texture);
+            if (texture == direct3d_texture9_objects_.end()) {
+                // Device-owned surfaces such as back buffers and render targets have no texture
+                // container; the closest container is the device, which GetDevice already
+                // exposes, so fail with E_NOINTERFACE rather than fabricating one.
                 result = no_interface;
                 break;
             }

@@ -4,6 +4,23 @@ A running record of what the coding agent changed while building CPUEmu, newest 
 emulator's own activity is visible through its logging system (see `README.md` → Logging);
 this file is the companion log of development decisions.
 
+## 2026-11-28 — Device-owned Direct3D surfaces and render targets
+
+- Extended the guest-owned `IDirect3DSurface9` proxy beyond texture-level surfaces. A surface
+  now retains either its guest texture (texture levels) or its guest device (back buffer,
+  render target), keeps the parent's guest object alive, and releases the matching host
+  reference on final release. `GetDevice` resolves through the retained owner uniformly, and
+  container queries on device-owned surfaces report `E_NOINTERFACE` instead of fabricating a
+  texture container.
+- Added `IDirect3DDevice9::GetBackBuffer` for the implicit swap chain (other swap-chain
+  indices fail closed until an explicit swap-chain proxy exists), `SetRenderTarget` accepting
+  only runtime-wrapped guest surfaces or null, and `GetRenderTarget` returning a device-owned
+  proxy. Host surface pointers still never enter guest memory.
+- Extended the Paint synchronization fixture with back-buffer acquisition, device-owner
+  retention, texture-container rejection, description query, binding the back buffer as the
+  render target, render-target query, missing back-buffer and null-output rejections, and an
+  unknown render-target proxy rejection.
+
 ## 2026-11-28 — Guest-safe indexed and user-pointer D3D9 draws
 
 - Completed the device proxy's draw family: `DrawIndexedPrimitive`, `DrawPrimitiveUP`, and
