@@ -1522,6 +1522,27 @@ bool Runtime::dispatch(Cpu &cpu, std::uint32_t &exit_code, bool &exited) {
         finish_call(7);
         break;
     }
+    case Api::GuestDlgItem: {
+        // The parent must belong to this runtime. Returned dialog controls are host windows
+        // created by the dialog manager rather than guest CreateWindowExW calls, so they are
+        // registered here to keep later window-scoped adapters accepting them.
+        const auto dialog = argument(0);
+        if (dialog == 0 ||
+            (!window_procedures_.contains(dialog) && !guest_windows_.contains(dialog))) {
+            cpu.set_reg(Rax, 0);
+            finish_call(2);
+            break;
+        }
+        const auto control = reinterpret_cast<std::uint64_t>(
+            ::GetDlgItem(reinterpret_cast<HWND>(static_cast<std::uintptr_t>(dialog)),
+                         static_cast<int>(static_cast<std::int32_t>(argument(1)))));
+        if (control != 0) {
+            guest_windows_.emplace(control);
+        }
+        cpu.set_reg(Rax, control);
+        finish_call(2);
+        break;
+    }
     case Api::GuestDefWindowProc: {
         auto native_long_parameter = static_cast<std::int64_t>(argument(3));
         if (const auto translated = callback_long_parameters_.find(argument(3));

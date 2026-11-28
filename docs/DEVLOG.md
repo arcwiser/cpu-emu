@@ -4,6 +4,16 @@ A running record of what the coding agent changed while building CPUEmu, newest 
 emulator's own activity is visible through its logging system (see `README.md` → Logging);
 this file is the companion log of development decisions.
 
+## 2026-11-28 — Runtime-owned dialog item resolution
+
+- Added `GetDlgItem` as a runtime-validated adapter: the parent window must belong to the
+  runtime, and returned dialog controls are registered in the created-window registry
+  because the dialog manager, not a guest `CreateWindowExW` call, created them. Missing
+  items and foreign parents return null without touching host focus or geometry.
+- Extended the Paint synchronization fixture with a real child control resolved by
+  identifier, a missing item report, and a foreign-parent rejection. A recorded Undertale
+  probe passed the joystick polling path and stopped on `GetDlgItem` during dialog setup.
+
 ## 2026-11-28 — Fail-closed joystick discovery
 
 - Added `joyGetPos`, `joyGetPosEx`, and `joyGetDevCapsA` adapters mirroring the XInput

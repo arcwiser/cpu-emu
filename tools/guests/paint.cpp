@@ -1070,6 +1070,20 @@ int run_sync_selftest() {
                   "sync selftest: reject foreign window rectangle query");
             check(GetClientRect(device_window, nullptr) == FALSE,
                   "sync selftest: reject null client rectangle output");
+            HWND child_control = CreateWindowExW(
+                0, L"STATIC", L"CPUEmu child", WS_CHILD | WS_VISIBLE, 0, 0, 8, 8, device_window,
+                reinterpret_cast<HMENU>(static_cast<std::intptr_t>(4242)),
+                GetModuleHandleW(nullptr), nullptr);
+            check(child_control != nullptr && GetDlgItem(device_window, 4242) == child_control,
+                  "sync selftest: resolve runtime dialog item handle");
+            check(GetDlgItem(device_window, 7) == nullptr,
+                  "sync selftest: report missing dialog item");
+            check(GetDlgItem(reinterpret_cast<HWND>(static_cast<std::uintptr_t>(1)), 4242) ==
+                      nullptr,
+                  "sync selftest: reject foreign dialog parent");
+            if (child_control != nullptr) {
+                DestroyWindow(child_control);
+            }
         }
         if (device_window != nullptr) {
             check(ShowWindow(device_window, SW_SHOW) == FALSE &&
