@@ -4,6 +4,17 @@ A running record of what the coding agent changed while building CPUEmu, newest 
 emulator's own activity is visible through its logging system (see `README.md` → Logging);
 this file is the companion log of development decisions.
 
+## 2026-11-28 — Validated posted window messages
+
+- Added `PostMessageA/W` adapters. A null target posts to the calling thread's queue and a
+  runtime-owned window receives the post natively; a foreign window fails closed with
+  `ERROR_INVALID_HANDLE` instead of reaching the host desktop. This replaces an accidental
+  x64-only native bridge: the Paint fixture's null-target post had worked through generic
+  native forwarding, while PE32 guests such as Undertale stopped on the unimplemented import.
+- Extended the Paint synchronization fixture with a foreign-window post rejection. A
+  recorded Undertale probe passed the dialog-text path, rendered two additional frames, and
+  stopped on `PostMessageW`; it now posts through the validated adapter.
+
 ## 2026-11-28 — Marshalled dialog item text
 
 - Added `SetDlgItemTextA/W` and `GetDlgItemTextA/W` on top of the runtime-validated

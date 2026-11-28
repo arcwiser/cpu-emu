@@ -1981,6 +1981,34 @@ bool Runtime::dispatch(Cpu &cpu, std::uint32_t &exit_code, bool &exited) {
             finish_call(4);
             break;
         }
+        if (thunk_name.ends_with("!PostMessageA") || thunk_name.ends_with("!PostMessageW")) {
+            // A null target posts to the calling thread's queue; otherwise the window must
+            // belong to this runtime, so guest messages never reach a foreign host window.
+            const auto window = argument(0);
+            if (window != 0 && !window_procedures_.contains(window) &&
+                !guest_windows_.contains(window)) {
+                last_error_ = ERROR_INVALID_HANDLE;
+                cpu.set_reg(Rax, FALSE);
+                finish_call(4);
+                break;
+            }
+            const auto posted =
+                thunk_name.ends_with('W')
+                    ? ::PostMessageW(reinterpret_cast<HWND>(static_cast<std::uintptr_t>(window)),
+                                     static_cast<UINT>(argument(1)),
+                                     static_cast<WPARAM>(argument(2)),
+                                     static_cast<LPARAM>(static_cast<std::int64_t>(argument(3))))
+                    : ::PostMessageA(reinterpret_cast<HWND>(static_cast<std::uintptr_t>(window)),
+                                     static_cast<UINT>(argument(1)),
+                                     static_cast<WPARAM>(argument(2)),
+                                     static_cast<LPARAM>(static_cast<std::int64_t>(argument(3))));
+            if (posted == FALSE) {
+                last_error_ = ::GetLastError();
+            }
+            cpu.set_reg(Rax, posted != FALSE ? 1 : 0);
+            finish_call(4);
+            break;
+        }
         if (thunk_name.ends_with("!TranslateMessage")) {
             const auto message_address = argument(0);
             const auto message = read_message(message_address);

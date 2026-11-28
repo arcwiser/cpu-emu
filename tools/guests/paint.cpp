@@ -1217,6 +1217,10 @@ int run_sync_selftest() {
                   "sync selftest: marshal Direct3D creation parameters");
             check(PostMessageW(nullptr, WM_APP + 77, 0x12, 0x34) != FALSE,
                   "sync selftest: queue message across Direct3D presentation");
+            check(PostMessageW(reinterpret_cast<HWND>(static_cast<std::uintptr_t>(1)), WM_APP + 78,
+                               0, 0) == FALSE &&
+                      GetLastError() == ERROR_INVALID_HANDLE,
+                  "sync selftest: reject foreign window message post");
             check(SUCCEEDED(base_device->BeginScene()) &&
                       SUCCEEDED(
                           base_device->Clear(0, nullptr, D3DCLEAR_TARGET, 0xff102030, 1.0f, 0)) &&
