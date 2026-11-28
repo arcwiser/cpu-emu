@@ -35,7 +35,7 @@ reproducible blocker.
 | Classic Notepad (`System32\notepad.exe` 10.0.26100.8457) | 🟡 Starts | CPUEmu-owned editor window renders; typing and menus work; file open, Save, and Save As work for tested paths; UTF-8 Unicode text and a 52,138-character document save and reopen exactly | Edited-content Save As, UTF-16/legacy encodings, long interactive sessions, and broader editor behavior remain unverified |
 | Modern packaged Notepad 11.2607.14.0 | 🔴 Blocked | Creates and uses a guest-owned WinRT application instance | XAML resource lookup reaches an unimplemented interface method, then requires guest exception unwinding; no window |
 | About Windows (`winver.exe`) | 🟡 Starts | Creates and displays the genuine Microsoft version dialog through CPUEmu | Modal dialog probe only; does not exercise a sustained app loop |
-| Undertale (Windows, PE32) | 🟡 Title renders | Fixed-base image loads, all 313 imports resolve, parses `data.win`, creates the `YYGameMakerYY` window, initializes guest-owned DirectInput/Direct3D/DirectSound proxies, decodes and uploads textures, draws/presents frames, visibly renders the UNDERTALE title logo, sustains a one-billion-instruction probe, and remains non-ghosted during slow interpreted frames | The 2026-11-19 live probe verified the title frame and a later window title remained `UNDERTALE` instead of “Not Responding.” Automated `Z` injection still timed out, so title input is not verified; OpenAL worker-thread audio, interactive gameplay, persistence, and full Steamworks interfaces remain |
+| Undertale (Windows, PE32) | 🟡 Starts, renders title, exits cleanly | Fixed-base image loads, all 313 imports resolve, parses `data.win`, creates the `YYGameMakerYY` window, initializes guest-owned DirectInput/Direct3D/DirectSound proxies, decodes and uploads textures, draws and presents title frames, decodes and streams minutes of audio through the DirectSound worker, sustains 2,143,462,341 interpreted instructions, then releases every graphics resource, destroys its window, shuts down GDI+, and exits with code 0 | The interactive title loop never engaged: the DirectInput device was created but `GetDeviceState` was never called in the whole run, so input delivery, the reason for the clean exit, and audible output remain unverified. No unsupported import, CPU fault, or memory fault occurred during the probe |
 | Discord / Chromium | 🔴 Blocked | Loads the installed x64 image and advances through more than 2.6 million V8 startup instructions | Blocked by guest threads/processes, DLL loading, exceptions, mapped sections, and broader SIMD support |
 
 ## Undertale subsystem board
@@ -73,18 +73,26 @@ When adding an entry, record the exact application version, Windows version, com
 successful milestone, and first reproducible failure. A compatibility probe should produce a
 regression test before its workaround is considered supported behavior.
 
-Undertale `1.0.8.0` was re-probed at commit `0d8119a` on Windows build `10.0.26200` with:
+Undertale `1.0.8.0` was re-probed at commit `8b52272` on Windows build `10.0.26200` with:
 
 ```powershell
 build\cpuemu.exe `
   'C:\Program Files (x86)\Steam\steamapps\common\Undertale\UNDERTALE.exe' `
-  --limit 80000000 -v
+  --limit 3000000000 -v
 ```
 
-The guest completed ANSI DirectInput keyboard/mouse enumeration callbacks and four disconnected
-`XInputGetState` probes, then stopped only at the 80,000,000 aggregate-instruction limit
-(74,876,516 on the main context plus worker execution). This verifies input-device discovery and
-the disconnected-controller path, not key delivery, controller input, gameplay, or persistence.
+The guest executed 2,143,462,341 interpreted instructions and exited with code 0 through its
+normal CRT shutdown. Verified milestones in that run: PE32 load with all 313 imports, `data.win`
+parsing, the `YYGameMakerYY` window with interpreted callbacks, DirectInput enumeration with
+disconnected XInput and joystick reports, Direct3D 9Ex device creation with texture, buffer,
+surface, and render-target proxies, six presented title frames, minutes of streamed audio through
+the DirectSound worker, and a complete graphics/GDI+/window teardown. The interactive title loop
+never engaged: the created DirectInput keyboard device was never polled, so key delivery, the
+exit trigger, and audible output remain unverified.
+
+An earlier probe at commit `0d8119a` completed ANSI DirectInput keyboard/mouse enumeration
+callbacks and four disconnected `XInputGetState` probes before stopping only at the
+80,000,000 aggregate-instruction limit.
 
 The basic input/menu result was re-probed at commit `47a1640` with:
 

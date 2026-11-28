@@ -4,6 +4,23 @@ A running record of what the coding agent changed while building CPUEmu, newest 
 emulator's own activity is visible through its logging system (see `README.md` → Logging);
 this file is the companion log of development decisions.
 
+## 2026-11-28 — Undertale runs to a clean exit
+
+- A recorded probe at commit `8b52272` executed 2,143,462,341 interpreted instructions and
+  exited with code 0 through the guest's normal CRT shutdown — no unsupported import, CPU
+  fault, or memory fault during the entire run. The run covered the complete startup path
+  (PE32 load, `data.win`, window, DirectInput/Direct3D/DirectSound proxies), presented six
+  title frames, decoded and streamed minutes of audio through the DirectSound worker, and
+  performed a full teardown: every graphics resource released, the window destroyed, GDI+
+  shut down.
+- The interactive title loop never engaged — the created DirectInput keyboard device was
+  never polled — so the exit trigger, key delivery, and audible output are the next open
+  questions. Probe-driven adapter work that reached this point: `SetFocus`/`GetFocus`,
+  `GetCursorPos`/`SetCursorPos`, `SetWindowPos` with rectangle-query hardening,
+  `joyGetPos`/`joyGetPosEx`/`joyGetDevCapsA`, `GetDlgItem`, dialog item text, validated
+  `PostMessageA/W` routing, the x87 integer store family (`FIST`/`FISTP` m16/m32/m64), and
+  readable freed guest heap blocks.
+
 ## 2026-11-28 — Readable freed guest heap blocks
 
 - Freed guest heap spans now become read-only instead of inaccessible. Windows keeps freed
