@@ -1081,6 +1081,23 @@ int run_sync_selftest() {
             check(GetDlgItem(reinterpret_cast<HWND>(static_cast<std::uintptr_t>(1)), 4242) ==
                       nullptr,
                   "sync selftest: reject foreign dialog parent");
+            // Dialog item text marshals through validated guest string buffers.
+            check(SetDlgItemTextW(device_window, 4242, L"CPUEmu text") != FALSE,
+                  "sync selftest: set runtime dialog item text");
+            wchar_t item_text[16]{};
+            check(GetDlgItemTextW(device_window, 4242, item_text, 16) == 11 &&
+                      std::wcscmp(item_text, L"CPUEmu text") == 0,
+                  "sync selftest: query runtime dialog item text");
+            check(SetDlgItemTextA(device_window, 4242, "ansi") != FALSE,
+                  "sync selftest: set runtime dialog item text ansi");
+            char item_text_ansi[16]{};
+            check(GetDlgItemTextA(device_window, 4242, item_text_ansi, 16) == 4,
+                  "sync selftest: query runtime dialog item text ansi");
+            check(GetDlgItemTextA(device_window, 4242, item_text_ansi, 0) == 0,
+                  "sync selftest: reject empty dialog item text buffer");
+            check(GetDlgItemTextW(reinterpret_cast<HWND>(static_cast<std::uintptr_t>(1)), 4242,
+                                  item_text, 16) == 0,
+                  "sync selftest: reject foreign dialog item text query");
             if (child_control != nullptr) {
                 DestroyWindow(child_control);
             }

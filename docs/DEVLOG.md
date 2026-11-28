@@ -4,6 +4,16 @@ A running record of what the coding agent changed while building CPUEmu, newest 
 emulator's own activity is visible through its logging system (see `README.md` → Logging);
 this file is the companion log of development decisions.
 
+## 2026-11-28 — Marshalled dialog item text
+
+- Added `SetDlgItemTextA/W` and `GetDlgItemTextA/W` on top of the runtime-validated
+  `GetDlgItem` resolution. Text is copied through bounded guest string buffers; wide text is
+  read and written without an ANSI round trip, oversized output capacities fail closed, and
+  foreign parents or missing controls return failure without touching host state.
+- Extended the Paint synchronization fixture with a Unicode set/query round trip, an ANSI
+  set, an empty-buffer rejection, and a foreign-parent text-query rejection. A recorded
+  Undertale probe passed `GetDlgItem` and stopped on `SetDlgItemTextW` during dialog setup.
+
 ## 2026-11-28 — Runtime-owned dialog item resolution
 
 - Added `GetDlgItem` as a runtime-validated adapter: the parent window must belong to the

@@ -1543,6 +1543,52 @@ bool Runtime::dispatch(Cpu &cpu, std::uint32_t &exit_code, bool &exited) {
         finish_call(2);
         break;
     }
+    case Api::GuestDlgItemText: {
+        // The parent must belong to this runtime; the item is resolved natively by id and text
+        // is copied through bounded guest string buffers.
+        const auto dialog = argument(0);
+        if (dialog == 0 ||
+            (!window_procedures_.contains(dialog) && !guest_windows_.contains(dialog))) {
+            cpu.set_reg(Rax, 0);
+            finish_call(4);
+            break;
+        }
+        const auto parent = reinterpret_cast<HWND>(static_cast<std::uintptr_t>(dialog));
+        const auto item_id = static_cast<int>(static_cast<std::int32_t>(argument(1)));
+        const auto wide = thunk_name.ends_with('W');
+        if (thunk_name.find("!SetDlgItemText") != std::string::npos) {
+            if (wide) {
+                const auto text = cpu.memory().read_wide_string(argument(2));
+                cpu.set_reg(Rax, ::SetDlgItemTextW(parent, item_id, text.c_str()) != FALSE ? 1 : 0);
+            } else {
+                const auto text = cpu.memory().read_c_string(argument(2));
+                cpu.set_reg(Rax, ::SetDlgItemTextA(parent, item_id, text.c_str()) != FALSE ? 1 : 0);
+            }
+            finish_call(3);
+            break;
+        }
+        const auto capacity = static_cast<int>(argument(3));
+        if (capacity <= 0 || capacity > 0x100000) {
+            cpu.set_reg(Rax, 0);
+            finish_call(4);
+            break;
+        }
+        std::vector<char> text(static_cast<std::size_t>(capacity) * (wide ? sizeof(wchar_t) : 1));
+        const auto result =
+            wide ? ::GetDlgItemTextW(parent, item_id, reinterpret_cast<wchar_t *>(text.data()),
+                                     capacity)
+                 : ::GetDlgItemTextA(parent, item_id, text.data(), capacity);
+        if (result > 0) {
+            const auto bytes =
+                (static_cast<std::size_t>(result) + 1) * (wide ? sizeof(wchar_t) : 1);
+            cpu.memory().write(argument(2), std::span<const std::uint8_t>(
+                                                reinterpret_cast<const std::uint8_t *>(text.data()),
+                                                std::min(bytes, text.size())));
+        }
+        cpu.set_reg(Rax, static_cast<std::uint64_t>(result));
+        finish_call(4);
+        break;
+    }
     case Api::GuestDefWindowProc: {
         auto native_long_parameter = static_cast<std::int64_t>(argument(3));
         if (const auto translated = callback_long_parameters_.find(argument(3));

@@ -474,6 +474,9 @@ std::uint64_t Runtime::resolve_import(const std::string &module, const std::stri
         api = Api::GuestSetWindowPos;
     } else if (name == "GetDlgItem") {
         api = Api::GuestDlgItem;
+    } else if (name == "SetDlgItemTextA" || name == "SetDlgItemTextW" ||
+               name == "GetDlgItemTextA" || name == "GetDlgItemTextW") {
+        api = Api::GuestDlgItemText;
     } else if (name == "DialogBoxParamW") {
         api = Api::DialogBoxParamW;
     } else if (name == "CreateDialogParamW") {
