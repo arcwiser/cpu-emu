@@ -7636,6 +7636,12 @@ bool Runtime::dispatch(Cpu &cpu, std::uint32_t &exit_code, bool &exited) {
             const auto requested_type = static_cast<std::uint32_t>(argument(1)) & 0xffU;
             const auto callback = argument(2);
             const auto callback_context = argument(3);
+            if (log::enabled(log::Level::Api)) {
+                log::api("dinput", "enum request type " + log::hex(argument(1)) + " masked " +
+                                       log::hex(requested_type) + " callback " +
+                                       log::hex(callback) + " context " +
+                                       log::hex(callback_context));
+            }
             if (callback == 0) {
                 result = 0x80070057U;
             } else {
