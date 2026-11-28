@@ -1023,6 +1023,36 @@ int run_sync_selftest() {
             check(GetCursorPos(static_cast<POINT *>(cursor_probe)) == FALSE && GetLastError() != 0,
                   "sync selftest: reject cursor output in released guest memory");
         }
+        // Window geometry and z-order adapters validate that both windows belong to this
+        // runtime before any native call or geometry copy.
+        if (device_window != nullptr) {
+            RECT window_rect{};
+            check(GetWindowRect(device_window, &window_rect) != FALSE,
+                  "sync selftest: query runtime window rectangle");
+            check(SetWindowPos(device_window, HWND_TOP, window_rect.left, window_rect.top,
+                               (window_rect.right - window_rect.left) + 8,
+                               (window_rect.bottom - window_rect.top) + 8, SWP_NOZORDER) != FALSE,
+                  "sync selftest: resize runtime window position");
+            RECT resized{};
+            check(GetWindowRect(device_window, &resized) != FALSE &&
+                      (resized.right - resized.left) == (window_rect.right - window_rect.left) + 8,
+                  "sync selftest: verify runtime window resize");
+            check(SetWindowPos(reinterpret_cast<HWND>(static_cast<std::uintptr_t>(1)), HWND_TOP, 0,
+                               0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER) == FALSE &&
+                      GetLastError() == ERROR_INVALID_HANDLE,
+                  "sync selftest: reject SetWindowPos on a foreign window");
+            check(SetWindowPos(device_window,
+                               reinterpret_cast<HWND>(static_cast<std::uintptr_t>(2)), 0, 0, 0, 0,
+                               SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER) == FALSE &&
+                      GetLastError() == ERROR_INVALID_HANDLE,
+                  "sync selftest: reject foreign SetWindowPos z-order window");
+            check(GetWindowRect(reinterpret_cast<HWND>(static_cast<std::uintptr_t>(2)),
+                                &window_rect) == FALSE &&
+                      GetLastError() == ERROR_INVALID_HANDLE,
+                  "sync selftest: reject foreign window rectangle query");
+            check(GetClientRect(device_window, nullptr) == FALSE,
+                  "sync selftest: reject null client rectangle output");
+        }
         if (device_window != nullptr) {
             check(ShowWindow(device_window, SW_SHOW) == FALSE &&
                       UpdateWindow(device_window) != FALSE &&

@@ -4,6 +4,21 @@ A running record of what the coding agent changed while building CPUEmu, newest 
 emulator's own activity is visible through its logging system (see `README.md` → Logging);
 this file is the companion log of development decisions.
 
+## 2026-11-28 — Runtime-validated window geometry and z-order
+
+- Added `SetWindowPos` as a runtime-validated adapter: both the moved window and a
+  non-constant z-order neighbor must belong to the runtime's created-window registry, while
+  the `HWND_TOP`/`HWND_BOTTOM`/`HWND_TOPMOST`/`HWND_NOTOPMOST` constants pass through.
+  Synchronous `WM_WINDOWPOSCHANGING`/`WM_WINDOWPOSCHANGING`-family callback faults propagate
+  through the normal bridge.
+- Hardened `GetClientRect`/`GetWindowRect`: a guest `HWND` is untrusted, so the geometry of a
+  window the runtime did not create is never exposed (`ERROR_INVALID_HANDLE`), and the output
+  must be a writable guest `RECT` instead of an unchecked write to guest address 0.
+- Extended the Paint synchronization fixture with query, resize-and-verify, foreign-window
+  and foreign-z-order rejections, a foreign rectangle-query rejection, and a null client
+  rectangle rejection. A recorded Undertale probe passed `GetCursorPos` routing and stopped
+  on `SetWindowPos` during window setup; it now proceeds past it.
+
 ## 2026-11-28 — Marshalled cursor position
 
 - Added `GetCursorPos` and `SetCursorPos` to the cursor adapter family. Position queries

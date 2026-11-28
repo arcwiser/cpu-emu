@@ -167,6 +167,7 @@ enum class RuntimeApi {
     GuestShowWindow,
     GuestForegroundWindow,
     GuestWindowFocus,
+    GuestSetWindowPos,
     DialogBoxParamW,
     CreateDialogParamW,
     EndDialog,

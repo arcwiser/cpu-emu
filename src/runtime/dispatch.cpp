@@ -1452,13 +1452,25 @@ bool Runtime::dispatch(Cpu &cpu, std::uint32_t &exit_code, bool &exited) {
         break;
     }
     case Api::WindowRectQuery: {
+        const auto window_value = argument(0);
+        const auto destination = argument(1);
+        if (window_value == 0 ||
+            (!window_procedures_.contains(window_value) &&
+             !guest_windows_.contains(window_value)) ||
+            destination == 0 || !cpu.memory().contains(destination, sizeof(RECT))) {
+            // A guest HWND is untrusted: the geometry of a window this runtime did not create is
+            // never exposed, and the output must be a writable guest RECT.
+            last_error_ = ERROR_INVALID_HANDLE;
+            cpu.set_reg(Rax, 0);
+            finish_call(2);
+            break;
+        }
         RECT rectangle{};
-        const auto window = reinterpret_cast<HWND>(static_cast<std::uintptr_t>(argument(0)));
+        const auto window = reinterpret_cast<HWND>(static_cast<std::uintptr_t>(window_value));
         const auto result = thunk_name.ends_with("!GetClientRect")
                                 ? ::GetClientRect(window, &rectangle)
                                 : ::GetWindowRect(window, &rectangle);
         if (result != FALSE) {
-            const auto destination = argument(1);
             cpu.memory().write32(destination, static_cast<std::uint32_t>(rectangle.left));
             cpu.memory().write32(destination + 4, static_cast<std::uint32_t>(rectangle.top));
             cpu.memory().write32(destination + 8, static_cast<std::uint32_t>(rectangle.right));
@@ -1468,6 +1480,46 @@ bool Runtime::dispatch(Cpu &cpu, std::uint32_t &exit_code, bool &exited) {
         }
         cpu.set_reg(Rax, result != FALSE ? 1 : 0);
         finish_call(2);
+        break;
+    }
+    case Api::GuestSetWindowPos: {
+        // The moved window and its z-order neighbor must both belong to this runtime; the
+        // insert-after argument may also be one of the special HWND_TOP family constants.
+        const auto runtime_owned = [this](std::uint64_t window) {
+            return window != 0 &&
+                   (window_procedures_.contains(window) || guest_windows_.contains(window));
+        };
+        const auto window = argument(0);
+        const auto insert_after = argument(1);
+        if (!runtime_owned(window)) {
+            last_error_ = ERROR_INVALID_HANDLE;
+            cpu.set_reg(Rax, 0);
+            finish_call(7);
+            break;
+        }
+        const auto topmost = guest_is_64_bit_ ? ~0ULL : 0xFFFFFFFFULL;
+        const auto not_topmost = guest_is_64_bit_ ? ~1ULL : 0xFFFFFFFEULL;
+        if (insert_after != 0 && insert_after != 1 && insert_after != topmost &&
+            insert_after != not_topmost && !runtime_owned(insert_after)) {
+            last_error_ = ERROR_INVALID_HANDLE;
+            cpu.set_reg(Rax, 0);
+            finish_call(7);
+            break;
+        }
+        const auto result =
+            ::SetWindowPos(reinterpret_cast<HWND>(static_cast<std::uintptr_t>(window)),
+                           reinterpret_cast<HWND>(static_cast<std::uintptr_t>(insert_after)),
+                           static_cast<int>(argument(2)), static_cast<int>(argument(3)),
+                           static_cast<int>(argument(4)), static_cast<int>(argument(5)),
+                           static_cast<UINT>(argument(6)));
+        if (auto exception = detail::take_callback_exception(); exception != nullptr) {
+            std::rethrow_exception(exception);
+        }
+        if (result == FALSE) {
+            last_error_ = ::GetLastError();
+        }
+        cpu.set_reg(Rax, result != FALSE ? 1 : 0);
+        finish_call(7);
         break;
     }
     case Api::GuestDefWindowProc: {
