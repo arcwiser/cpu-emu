@@ -7653,12 +7653,15 @@ bool Runtime::dispatch(Cpu &cpu, std::uint32_t &exit_code, bool &exited) {
                 const auto structure_size =
                     unicode ? sizeof(DIDEVICEINSTANCEW) : sizeof(DIDEVICEINSTANCEA);
                 for (const auto &enumerated : devices) {
-                    // DirectInput class and device type numbering differ: a keyboard reports
-                    // dwDevType 0x13 (DI8DEVTYPE_KEYBOARD) while a class-filtered request uses
-                    // DI8DEVCLASS_KEYBOARD (3). The class of a base device type is its low
-                    // byte minus 0x10, so class requests must translate before matching.
+                    // DirectInput accepts several request spellings: DI8DEVCLASS_* values,
+                    // DI8DEVTYPE_* values from older DirectX callers, and full type+subtype
+                    // words. Class and type numbering differ (a keyboard is class 3 but type
+                    // 0x13), so a request matches when it equals the device's class, its type
+                    // low byte, or the complete dwDevType value.
                     const auto device_class = (enumerated.type % 256) - 0x10;
-                    if (requested_type != DI8DEVCLASS_ALL && requested_type != device_class) {
+                    const auto device_type = enumerated.type % 256;
+                    if (requested_type != DI8DEVCLASS_ALL && requested_type != device_class &&
+                        requested_type != device_type && requested_type != enumerated.type) {
                         continue;
                     }
                     const auto instance = allocate(structure_size);
@@ -7700,7 +7703,7 @@ bool Runtime::dispatch(Cpu &cpu, std::uint32_t &exit_code, bool &exited) {
                     const auto callback_result = invoke_guest(
                         cpu, callback, {instance, callback_context, 0, 0}, exit_code, exited);
                     if (log::enabled(log::Level::Api)) {
-                        log::api("dinput", "enumerated device type 0x" + log::hex(enumerated.type) +
+                        log::api("dinput", "enumerated device type " + log::hex(enumerated.type) +
                                                " callback " + log::hex(callback) + " -> " +
                                                log::hex(callback_result));
                     }

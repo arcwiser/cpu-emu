@@ -4,16 +4,18 @@ A running record of what the coding agent changed while building CPUEmu, newest 
 emulator's own activity is visible through its logging system (see `README.md` → Logging);
 this file is the companion log of development decisions.
 
-## 2026-11-28 — DirectInput class-filtered enumeration
+## 2026-11-28 — DirectInput enumeration request spellings
 
-- Fixed the `IDirectInput8::EnumDevices` class filter. DirectInput class numbering differs
-  from device type numbering: a keyboard reports `DI8DEVTYPE_KEYBOARD` (0x13) while a
-  class-filtered request uses `DI8DEVCLASS_KEYBOARD` (3). The adapter compared the class
-  against the raw type low byte, so every class-filtered request enumerated zero devices:
-  only `DI8DEVCLASS_ALL` worked, which is why the fixture's startup enumeration passed while
-  a recorded Undertale run re-enumerated every frame hunting for a keyboard and never called
-  `CreateDevice`. The filter now translates a base device type's low byte (type minus 0x10)
-  to its class before matching.
+- Fixed the `IDirectInput8::EnumDevices` device filter. DirectInput accepts several request
+  spellings and their numbering differs: class requests use `DI8DEVCLASS_KEYBOARD` (3) while
+  devices report `DI8DEVTYPE_KEYBOARD` (0x13). The adapter matched the request against only
+  one spelling at a time, so class-filtered requests enumerated zero devices and — after the
+  first fix — type-valued requests (which older DirectX callers such as Undertale's runner
+  use) stopped matching entirely. A request now matches when it equals the device's class,
+  its type low byte, or the complete dwDevType value.
+- Added an api-level enumeration diagnostic (device type, callback address, callback result)
+  that observed the mismatch: a fixture callback returning `DIENUM_CONTINUE` while a recorded
+  Undertale run's startup enumeration silently invoked nothing.
 - Extended the Paint synchronization fixture with keyboard-, pointer-, and
   gamepad-class-filtered enumerations returning exactly one, one, and zero devices.
 
