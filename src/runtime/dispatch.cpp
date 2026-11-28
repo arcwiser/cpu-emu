@@ -192,7 +192,11 @@ bool Runtime::dispatch(Cpu &cpu, std::uint32_t &exit_code, bool &exited) {
         if (size == heap_sizes_.end() || mapped == heap_mapped_sizes_.end()) {
             return false;
         }
-        if (!cpu.memory().protect(address, mapped->second, 0)) {
+        // Windows keeps freed heap blocks mapped: guest allocators routinely read their own
+        // freed block headers for validation. Freed spans become read-only here so stale reads
+        // return the last written bytes while any write still faults, and ownership tracking
+        // keeps rejecting double frees.
+        if (!cpu.memory().protect(address, mapped->second, Read)) {
             return false;
         }
         free_heap_blocks_.emplace_back(address, mapped->second);

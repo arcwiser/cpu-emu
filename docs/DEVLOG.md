@@ -4,6 +4,15 @@ A running record of what the coding agent changed while building CPUEmu, newest 
 emulator's own activity is visible through its logging system (see `README.md` → Logging);
 this file is the companion log of development decisions.
 
+## 2026-11-28 — Readable freed guest heap blocks
+
+- Freed guest heap spans now become read-only instead of inaccessible. Windows keeps freed
+  heap blocks mapped, and guest allocators read their own freed block headers for
+  validation: a recorded Undertale probe faulted reading a `0xDEADC0DE`/`0xBAADB00B` header
+  inside a freed span during allocator bookkeeping checks. Stale reads now return the last
+  written bytes, writes still fault, and ownership tracking still rejects double frees.
+- Extended the Paint heap regression to verify freed contents remain readable.
+
 ## 2026-11-28 — Validated posted window messages
 
 - Added `PostMessageA/W` adapters. A null target posts to the calling thread's queue and a

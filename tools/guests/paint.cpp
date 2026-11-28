@@ -2003,6 +2003,9 @@ int run_sync_selftest() {
         if (grown != nullptr) {
             check(HeapFree(process_heap, 0, grown) != FALSE,
                   "sync selftest: free guest heap block");
+            // Freed guest heap stays readable (as Windows freed blocks do) so guest allocators
+            // can validate their own bookkeeping; writes still fault.
+            check(grown[5] == 5, "sync selftest: freed guest heap remains readable");
             auto *reused = HeapAlloc(process_heap, 0, 16);
             check(reused == grown || reused == heap_block,
                   "sync selftest: reuse released guest heap address range");
