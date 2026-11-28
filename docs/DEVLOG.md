@@ -4,6 +4,17 @@ A running record of what the coding agent changed while building CPUEmu, newest 
 emulator's own activity is visible through its logging system (see `README.md` → Logging);
 this file is the companion log of development decisions.
 
+## 2026-11-28 — Marshalled cursor position
+
+- Added `GetCursorPos` and `SetCursorPos` to the cursor adapter family. Position queries
+  copy the host cursor coordinates into a validated, committed guest `POINT` and fail closed
+  with `ERROR_NOACCESS` for null or released output ranges without probing guest memory
+  natively; `SetCursorPos` forwards scalar coordinates to the shared host cursor.
+- Extended the Paint synchronization fixture with a real cursor query, null-output
+  rejection, move and restore of the shared cursor, a query into committed guest memory, and
+  rejection after the backing page is released. A recorded Undertale probe passed `SetFocus`
+  and reached the per-frame input path, stopping on `GetCursorPos`; it now proceeds past it.
+
 ## 2026-11-28 — Runtime-isolated keyboard focus
 
 - Added `SetFocus` and `GetFocus` as runtime-tracked window adapters. Only windows whose

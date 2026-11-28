@@ -999,6 +999,30 @@ int run_sync_selftest() {
         check(GetFocus() == device_window, "sync selftest: retain guest focus after rejection");
         check(SetFocus(nullptr) == device_window && GetFocus() == nullptr,
               "sync selftest: clear guest keyboard focus");
+        // Cursor position marshals through validated guest POINT ranges; the shared host
+        // cursor is queried, moved, and restored without retaining any guest pointer.
+        POINT cursor_position{};
+        check(GetCursorPos(&cursor_position) != FALSE,
+              "sync selftest: query shared host cursor position");
+        check(GetCursorPos(nullptr) == FALSE && GetLastError() != 0,
+              "sync selftest: reject null cursor position output");
+        const POINT restored_cursor = cursor_position;
+        check(SetCursorPos(restored_cursor.x + 1, restored_cursor.y) != FALSE &&
+                  GetCursorPos(&cursor_position) != FALSE,
+              "sync selftest: move shared host cursor position");
+        check(SetCursorPos(restored_cursor.x, restored_cursor.y) != FALSE,
+              "sync selftest: restore shared host cursor position");
+        LPVOID cursor_probe =
+            VirtualAlloc(nullptr, 0x1000, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+        check(cursor_probe != nullptr, "sync selftest: allocate cursor probe page");
+        if (cursor_probe != nullptr) {
+            check(GetCursorPos(static_cast<POINT *>(cursor_probe)) != FALSE,
+                  "sync selftest: query cursor into committed guest memory");
+            check(VirtualFree(cursor_probe, 0, MEM_RELEASE) != FALSE,
+                  "sync selftest: release cursor probe page");
+            check(GetCursorPos(static_cast<POINT *>(cursor_probe)) == FALSE && GetLastError() != 0,
+                  "sync selftest: reject cursor output in released guest memory");
+        }
         if (device_window != nullptr) {
             check(ShowWindow(device_window, SW_SHOW) == FALSE &&
                       UpdateWindow(device_window) != FALSE &&

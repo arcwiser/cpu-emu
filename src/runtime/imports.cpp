@@ -218,7 +218,8 @@ std::uint64_t Runtime::resolve_import(const std::string &module, const std::stri
         api = Api::GuestWindowText;
     } else if (name == "SendMessageA" || name == "SendMessageW") {
         api = Api::GuestSendMessage;
-    } else if (name == "SetCursor" || name == "ShowCursor") {
+    } else if (name == "SetCursor" || name == "ShowCursor" || name == "GetCursorPos" ||
+               name == "SetCursorPos") {
         api = Api::GuestCursor;
     } else if (name == "EnumDisplaySettingsA" || name == "EnumDisplaySettingsW" ||
                name == "EnumDisplaySettingsExA" || name == "EnumDisplaySettingsExW") {

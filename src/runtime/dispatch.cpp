@@ -1682,6 +1682,39 @@ bool Runtime::dispatch(Cpu &cpu, std::uint32_t &exit_code, bool &exited) {
         break;
     }
     case Api::GuestCursor:
+        if (thunk_name.ends_with("!GetCursorPos") || thunk_name.ends_with("!SetCursorPos")) {
+            if (thunk_name.ends_with("!SetCursorPos")) {
+                // Scalar coordinates only; the guest moves the shared host cursor.
+                const auto moved =
+                    ::SetCursorPos(static_cast<int>(static_cast<std::int32_t>(argument(0))),
+                                   static_cast<int>(static_cast<std::int32_t>(argument(1))));
+                if (moved == FALSE) {
+                    last_error_ = ::GetLastError();
+                }
+                cpu.set_reg(Rax, moved);
+                finish_call(2);
+                break;
+            }
+            const auto pointer = argument(0);
+            if (pointer == 0 || !cpu.memory().contains(pointer, sizeof(POINT))) {
+                // Fail closed without probing guest memory natively.
+                last_error_ = ERROR_NOACCESS;
+                cpu.set_reg(Rax, 0);
+                finish_call(1);
+                break;
+            }
+            POINT position{};
+            const auto retrieved = ::GetCursorPos(&position);
+            if (retrieved != FALSE) {
+                cpu.memory().write32(pointer, static_cast<std::uint32_t>(position.x));
+                cpu.memory().write32(pointer + 4, static_cast<std::uint32_t>(position.y));
+            } else {
+                last_error_ = ::GetLastError();
+            }
+            cpu.set_reg(Rax, retrieved);
+            finish_call(1);
+            break;
+        }
         if (thunk_name.ends_with("!SetCursor")) {
             const auto result =
                 ::SetCursor(reinterpret_cast<HCURSOR>(static_cast<std::uintptr_t>(argument(0))));
