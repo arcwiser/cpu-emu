@@ -953,6 +953,52 @@ void test_sse_compares() {
     require(rejected, "CMPSD rejects reserved predicates");
 }
 
+void test_unpck() {
+    constexpr std::uint64_t code_address = 0x200000000ULL;
+    constexpr std::uint64_t data_address = 0x300000000ULL;
+    winemu::Memory memory;
+    memory.map(code_address, 0x1000, winemu::Read | winemu::Write | winemu::Execute, "code");
+    memory.map(data_address, 0x1000, winemu::Read | winemu::Write, "data");
+    winemu::Cpu cpu(memory);
+    // Interleave halves from two loaded vectors and store all four spellings.
+    const std::vector<std::uint8_t> code{
+        0x0f, 0x10, 0x07,             // movups xmm0, [rdi]
+        0x0f, 0x10, 0x4f, 0x10,       // movups xmm1, [rdi+10h]
+        0x66, 0x0f, 0x14, 0xc1,       // unpcklpd xmm0, xmm1
+        0xf3, 0x0f, 0x7f, 0x47, 0x20, // movdqu [rdi+20h], xmm0
+        0x0f, 0x10, 0x07,             // movups xmm0, [rdi]
+        0x66, 0x0f, 0x15, 0xc1,       // unpckhpd xmm0, xmm1
+        0xf3, 0x0f, 0x7f, 0x47, 0x30, // movdqu [rdi+30h], xmm0
+        0x0f, 0x10, 0x07,             // movups xmm0, [rdi]
+        0x0f, 0x15, 0xc1,             // unpckhps xmm0, xmm1
+        0xf3, 0x0f, 0x7f, 0x47, 0x40, // movdqu [rdi+40h], xmm0
+    };
+    memory.write(code_address, code);
+    const auto write_lanes = [&](std::uint32_t a, std::uint32_t b, std::uint32_t c, std::uint32_t d,
+                                 std::uint64_t offset) {
+        memory.write32(data_address + offset, a);
+        memory.write32(data_address + offset + 4, b);
+        memory.write32(data_address + offset + 8, c);
+        memory.write32(data_address + offset + 12, d);
+    };
+    write_lanes(0x10, 0x20, 0x30, 0x40, 0);
+    write_lanes(0x50, 0x60, 0x70, 0x80, 0x10);
+    cpu.reset(code_address, data_address + 0xff8);
+    cpu.set_reg(winemu::Rdi, data_address);
+    for (unsigned instruction = 0; instruction < 10; ++instruction) {
+        cpu.step();
+    }
+    require(memory.read32(data_address + 0x20) == 0x10 &&
+                memory.read32(data_address + 0x28) == 0x50,
+            "UNPCKLPD interleaves the low halves");
+    require(memory.read32(data_address + 0x30) == 0x30 &&
+                memory.read32(data_address + 0x34) == 0x40,
+            "UNPCKHPD interleaves the high halves");
+    require(memory.read32(data_address + 0x40) == 0x30 &&
+                memory.read32(data_address + 0x44) == 0x70,
+            "UNPCKHPS interleaves the high single lanes");
+}
+
 void test_cvtsd2si() {
     constexpr std::uint64_t code_address = 0x200000000ULL;
     constexpr std::uint64_t data_address = 0x300000000ULL;

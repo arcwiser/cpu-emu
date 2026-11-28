@@ -2070,7 +2070,7 @@ void Cpu::step() {
             set_xmm_low_float(decoded.reg, result);
             return;
         }
-        if (second == 0x14 && repeat_prefix == 0) { // UNPCKLPS
+        if (second == 0x14 && repeat_prefix == 0 && !operand16) { // UNPCKLPS
             const auto decoded = decode_rm(rex);
             const auto source =
                 decoded.rm.is_register
@@ -2081,6 +2081,32 @@ void Cpu::step() {
             xmm_[decoded.reg] = {
                 (destination[0] & 0xffffffffULL) | ((source[0] & 0xffffffffULL) << 32),
                 ((destination[0] >> 32) & 0xffffffffULL) | (source[0] & 0xffffffff00000000ULL)};
+            return;
+        }
+        if (second == 0x15 && repeat_prefix == 0 && !operand16) { // UNPCKHPS
+            const auto decoded = decode_rm(rex);
+            const auto source =
+                decoded.rm.is_register
+                    ? xmm_[decoded.rm.register_index]
+                    : std::array<std::uint64_t, 2>{memory_.read64(decoded.rm.address),
+                                                   memory_.read64(decoded.rm.address + 8)};
+            const auto destination = xmm_[decoded.reg];
+            xmm_[decoded.reg] = {
+                (destination[1] & 0xffffffffULL) | ((source[1] & 0xffffffffULL) << 32),
+                ((destination[1] >> 32) & 0xffffffffULL) | (source[1] & 0xffffffff00000000ULL)};
+            return;
+        }
+        if (operand16 && (second == 0x14 || second == 0x15)) { // UNPCKLPD/UNPCKHPD
+            const auto decoded = decode_rm(rex);
+            const auto source =
+                decoded.rm.is_register
+                    ? xmm_[decoded.rm.register_index]
+                    : std::array<std::uint64_t, 2>{memory_.read64(decoded.rm.address),
+                                                   memory_.read64(decoded.rm.address + 8)};
+            const auto destination = xmm_[decoded.reg];
+            xmm_[decoded.reg] = second == 0x14
+                                    ? std::array<std::uint64_t, 2>{destination[0], source[0]}
+                                    : std::array<std::uint64_t, 2>{destination[1], source[1]};
             return;
         }
         if (operand16 && (second == 0x58 || second == 0x59 || second == 0x5c || second == 0x5e)) {

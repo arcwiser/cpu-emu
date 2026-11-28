@@ -27,6 +27,7 @@ int main() {
         test_pextrw();
         test_movlpd_movhpd();
         test_cvtsd2si();
+        test_unpck();
         test_packed_logical_operations();
         test_pshufd();
         test_pshufb();

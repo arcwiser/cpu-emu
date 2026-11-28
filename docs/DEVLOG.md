@@ -4,6 +4,16 @@ A running record of what the coding agent changed while building CPUEmu, newest 
 emulator's own activity is visible through its logging system (see `README.md` → Logging);
 this file is the companion log of development decisions.
 
+## 2026-11-28 — Unpack high/low interleaves
+
+- Implemented `UNPCKHPD`/`UNPCKLPD` (66 0F 14/15) and `UNPCKHPS` (0F 15) alongside the
+  existing `UNPCKLPS`, completing the unpack interleave family used by vector code to
+  broadcast double lanes. A recorded Undertale run stopped on `UNPCKHPD` while summing a
+  vector's lanes.
+- Added a machine-code regression storing all four spellings from distinct lane patterns.
+
+## 2026-11-28 — Rounding scalar-double-to-integer conversion
+
 ## 2026-11-28 — Rounding scalar-double-to-integer conversion
 
 - Implemented `CVTSS2SI` and `CVTSD2SI` (`F3/F2 0F 2D`), which round per the MXCSR rounding
