@@ -885,6 +885,23 @@ int run_sync_selftest() {
                                         &input_device_count, DIEDFL_ATTACHEDONLY) == DI_OK &&
                   input_device_count == 2,
               "sync selftest: enumerate guest DirectInput devices");
+        // Class-filtered requests translate DI8DEVCLASS_* numbering to the DI8DEVTYPE_* low
+        // byte, so a keyboard hunt must return exactly the keyboard and not the mouse.
+        unsigned keyboard_class_count = 0;
+        check(direct_input->EnumDevices(DI8DEVCLASS_KEYBOARD, count_direct_input_device,
+                                        &keyboard_class_count, DIEDFL_ATTACHEDONLY) == DI_OK &&
+                  keyboard_class_count == 1,
+              "sync selftest: class-filtered keyboard enumeration");
+        unsigned pointer_class_count = 0;
+        check(direct_input->EnumDevices(DI8DEVCLASS_POINTER, count_direct_input_device,
+                                        &pointer_class_count, DIEDFL_ATTACHEDONLY) == DI_OK &&
+                  pointer_class_count == 1,
+              "sync selftest: class-filtered pointer enumeration");
+        unsigned gamectrl_class_count = 0;
+        check(direct_input->EnumDevices(DI8DEVCLASS_GAMECTRL, count_direct_input_device,
+                                        &gamectrl_class_count, DIEDFL_ATTACHEDONLY) == DI_OK &&
+                  gamectrl_class_count == 0,
+              "sync selftest: class-filtered gamepad enumeration");
         IDirectInputDevice8W *keyboard = nullptr;
         check(direct_input->CreateDevice(GUID_SysKeyboard, &keyboard, nullptr) == DI_OK &&
                   keyboard != nullptr,

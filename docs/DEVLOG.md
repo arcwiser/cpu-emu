@@ -4,6 +4,21 @@ A running record of what the coding agent changed while building CPUEmu, newest 
 emulator's own activity is visible through its logging system (see `README.md` → Logging);
 this file is the companion log of development decisions.
 
+## 2026-11-28 — DirectInput class-filtered enumeration
+
+- Fixed the `IDirectInput8::EnumDevices` class filter. DirectInput class numbering differs
+  from device type numbering: a keyboard reports `DI8DEVTYPE_KEYBOARD` (0x13) while a
+  class-filtered request uses `DI8DEVCLASS_KEYBOARD` (3). The adapter compared the class
+  against the raw type low byte, so every class-filtered request enumerated zero devices:
+  only `DI8DEVCLASS_ALL` worked, which is why the fixture's startup enumeration passed while
+  a recorded Undertale run re-enumerated every frame hunting for a keyboard and never called
+  `CreateDevice`. The filter now translates a base device type's low byte (type minus 0x10)
+  to its class before matching.
+- Extended the Paint synchronization fixture with keyboard-, pointer-, and
+  gamepad-class-filtered enumerations returning exactly one, one, and zero devices.
+
+## 2026-11-28 — Runtime-isolated mouse capture
+
 ## 2026-11-28 — Runtime-isolated mouse capture
 
 - Added `SetCapture`, `ReleaseCapture`, and `GetCapture` as runtime-tracked window adapters

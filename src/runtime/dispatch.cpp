@@ -7653,8 +7653,12 @@ bool Runtime::dispatch(Cpu &cpu, std::uint32_t &exit_code, bool &exited) {
                 const auto structure_size =
                     unicode ? sizeof(DIDEVICEINSTANCEW) : sizeof(DIDEVICEINSTANCEA);
                 for (const auto &enumerated : devices) {
-                    if (requested_type != DI8DEVCLASS_ALL &&
-                        requested_type != enumerated.type % 256) {
+                    // DirectInput class and device type numbering differ: a keyboard reports
+                    // dwDevType 0x13 (DI8DEVTYPE_KEYBOARD) while a class-filtered request uses
+                    // DI8DEVCLASS_KEYBOARD (3). The class of a base device type is its low
+                    // byte minus 0x10, so class requests must translate before matching.
+                    const auto device_class = (enumerated.type % 256) - 0x10;
+                    if (requested_type != DI8DEVCLASS_ALL && requested_type != device_class) {
                         continue;
                     }
                     const auto instance = allocate(structure_size);
