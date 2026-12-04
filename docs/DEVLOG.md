@@ -4,6 +4,13 @@ A running record of what the coding agent changed while building CPUEmu, newest 
 emulator's own activity is visible through its logging system (see `README.md` → Logging);
 this file is the companion log of development decisions.
 
+## 2026-12-05 — Packed floating-point sign masks
+
+- Implemented legacy SSE/SSE2 `MOVMSKPS`/`MOVMSKPD` register forms with zero-extending GPR
+  destinations and fail-closed handling for the reserved memory encoding.
+- Added a focused machine-code regression after Clang emitted `MOVMSKPS` while compiling the
+  expanded Direct3D reset fixture.
+
 ## 2026-11-28 — Unpack high/low interleaves
 
 - Implemented `UNPCKHPD`/`UNPCKLPD` (66 0F 14/15) and `UNPCKHPS` (0F 15) alongside the

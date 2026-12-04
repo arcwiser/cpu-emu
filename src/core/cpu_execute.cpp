@@ -2735,6 +2735,24 @@ void Cpu::step() {
             }
             return;
         }
+        if (second == 0x50 && repeat_prefix == 0) { // MOVMSKPS/MOVMSKPD
+            const auto decoded = decode_rm(rex);
+            if (!decoded.rm.is_register) {
+                throw Error("MOVMSK requires an XMM register");
+            }
+            std::uint32_t result = 0;
+            const auto &source = xmm_[decoded.rm.register_index];
+            if (operand16) {
+                result = static_cast<std::uint32_t>((source[0] >> 63) | ((source[1] >> 63) << 1));
+            } else {
+                for (unsigned lane = 0; lane < 4; ++lane) {
+                    const auto sign = (source[lane / 2] >> ((lane % 2) * 32 + 31)) & 1;
+                    result |= static_cast<std::uint32_t>(sign) << lane;
+                }
+            }
+            write_register(decoded.reg, 32, result);
+            return;
+        }
         if (second == 0xd7 && operand16) { // PMOVMSKB
             const auto decoded = decode_rm(rex);
             if (!decoded.rm.is_register) {

@@ -26,6 +26,7 @@ void test_sse_compares();
 void test_pextrw();
 void test_movlpd_movhpd();
 void test_movss_forms();
+void test_movmsk();
 void test_cvtsd2si();
 void test_unpck();
 void test_packed_logical_operations();

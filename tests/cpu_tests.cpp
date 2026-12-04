@@ -1112,6 +1112,44 @@ void test_movss_forms() {
             "MOVSS register load preserves destination bits 127:32");
 }
 
+void test_movmsk() {
+    constexpr std::uint64_t code_address = 0x200000000ULL;
+    constexpr std::uint64_t data_address = 0x300000000ULL;
+    winemu::Memory memory;
+    memory.map(code_address, 0x1000, winemu::Read | winemu::Write | winemu::Execute, "code");
+    memory.map(data_address, 0x1000, winemu::Read | winemu::Write, "data");
+    const std::vector<std::uint8_t> code{
+        0x0f, 0x10, 0x07,       // movups xmm0, [rdi]
+        0x0f, 0x50, 0xc0,       // movmskps eax, xmm0
+        0x66, 0x0f, 0x50, 0xc8, // movmskpd ecx, xmm0
+    };
+    memory.write(code_address, code);
+    memory.write64(data_address, 0x800000007fffffffULL);
+    memory.write64(data_address + 8, 0xffffffff00000000ULL);
+    winemu::Cpu cpu(memory);
+    cpu.reset(code_address, data_address + 0xff8);
+    cpu.set_reg(winemu::Rdi, data_address);
+    cpu.set_reg(winemu::Rax, ~0ULL);
+    cpu.set_reg(winemu::Rcx, ~0ULL);
+    for (unsigned instruction = 0; instruction < 3; ++instruction) {
+        cpu.step();
+    }
+    require(cpu.reg(winemu::Rax) == 0x0a, "MOVMSKPS extracts all four sign bits");
+    require(cpu.reg(winemu::Rcx) == 0x03, "MOVMSKPD extracts both sign bits");
+
+    const std::vector<std::uint8_t> reserved{0x0f, 0x50, 0x07};
+    memory.write(code_address, reserved);
+    cpu.reset(code_address, data_address + 0xff8);
+    cpu.set_reg(winemu::Rdi, data_address);
+    bool rejected = false;
+    try {
+        cpu.step();
+    } catch (const winemu::Error &) {
+        rejected = true;
+    }
+    require(rejected, "MOVMSK rejects a memory source");
+}
+
 void test_pextrw() {
     constexpr std::uint64_t code_address = 0x200000000ULL;
     constexpr std::uint64_t data_address = 0x300000000ULL;

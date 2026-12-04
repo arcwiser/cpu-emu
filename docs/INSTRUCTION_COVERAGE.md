@@ -133,6 +133,7 @@ This checklist is intentionally mnemonic-level, not a guarantee for every encodi
 
 ```text
 MOVSS      MOVSD      MOVQ(XMM)  MOVDDUP    LDDQU      MOVAPS/MOVUPS-family moves
+MOVMSKPS   MOVMSKPD
 ADDSS      SUBSS      MULSS      DIVSS      ADDPS      SUBPS      MULPS      DIVPS
 ADDPD      SUBPD      MULPD      DIVPD      MIN*/MAX*  ANDPS/ANDPD ANDNPS/ANDNPD
 ORPS/ORPD  XORPS/XORPD           UNPCKLPS
