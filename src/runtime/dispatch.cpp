@@ -5705,6 +5705,78 @@ bool Runtime::dispatch(Cpu &cpu, std::uint32_t &exit_code, bool &exited) {
         case 15:
             result = host_device->GetNumberOfSwapChains();
             break;
+        case 16: {
+            const auto parameters_address = argument(1);
+            const auto parameters_size = guest_is_64_bit_ ? 64U : 56U;
+            if (parameters_address == 0 ||
+                !cpu.memory().contains(parameters_address, parameters_size)) {
+                result = invalid_argument;
+                break;
+            }
+            const auto read32 = [&](std::uint64_t offset) {
+                return cpu.memory().read32(parameters_address + offset);
+            };
+            const auto window_value = guest_is_64_bit_
+                                          ? cpu.memory().read64(parameters_address + 32)
+                                          : static_cast<std::uint64_t>(read32(28));
+            if (window_value != 0 && !guest_windows_.contains(window_value)) {
+                result = invalid_argument;
+                break;
+            }
+            const auto tail = guest_is_64_bit_ ? 40U : 32U;
+            D3DPRESENT_PARAMETERS parameters{};
+            parameters.BackBufferWidth = read32(0);
+            parameters.BackBufferHeight = read32(4);
+            parameters.BackBufferFormat = static_cast<D3DFORMAT>(read32(8));
+            parameters.BackBufferCount = read32(12);
+            parameters.MultiSampleType = static_cast<D3DMULTISAMPLE_TYPE>(read32(16));
+            parameters.MultiSampleQuality = read32(20);
+            parameters.SwapEffect = static_cast<D3DSWAPEFFECT>(read32(24));
+            parameters.hDeviceWindow =
+                reinterpret_cast<HWND>(static_cast<std::uintptr_t>(window_value));
+            parameters.Windowed = static_cast<BOOL>(read32(tail));
+            parameters.EnableAutoDepthStencil = static_cast<BOOL>(read32(tail + 4));
+            parameters.AutoDepthStencilFormat = static_cast<D3DFORMAT>(read32(tail + 8));
+            parameters.Flags = read32(tail + 12);
+            parameters.FullScreen_RefreshRateInHz = read32(tail + 16);
+            parameters.PresentationInterval = read32(tail + 20);
+            result = static_cast<std::uint32_t>(host_device->Reset(&parameters));
+
+            const auto returned_window_value =
+                reinterpret_cast<std::uint64_t>(parameters.hDeviceWindow);
+            if (returned_window_value != 0 && !guest_windows_.contains(returned_window_value)) {
+                throw Error("Direct3D reset returned an unowned window");
+            }
+
+            // Reset is an in/out API. Copy the host-returned scalar fields back without ever
+            // exposing a host pointer other than the already validated process-owned HWND.
+            cpu.memory().write32(parameters_address, parameters.BackBufferWidth);
+            cpu.memory().write32(parameters_address + 4, parameters.BackBufferHeight);
+            cpu.memory().write32(parameters_address + 8, parameters.BackBufferFormat);
+            cpu.memory().write32(parameters_address + 12, parameters.BackBufferCount);
+            cpu.memory().write32(parameters_address + 16, parameters.MultiSampleType);
+            cpu.memory().write32(parameters_address + 20, parameters.MultiSampleQuality);
+            cpu.memory().write32(parameters_address + 24, parameters.SwapEffect);
+            if (guest_is_64_bit_) {
+                cpu.memory().write64(parameters_address + 32, returned_window_value);
+            } else {
+                cpu.memory().write32(parameters_address + 28,
+                                     static_cast<std::uint32_t>(returned_window_value));
+            }
+            cpu.memory().write32(parameters_address + tail, parameters.Windowed);
+            cpu.memory().write32(parameters_address + tail + 4, parameters.EnableAutoDepthStencil);
+            cpu.memory().write32(parameters_address + tail + 8, parameters.AutoDepthStencilFormat);
+            cpu.memory().write32(parameters_address + tail + 12, parameters.Flags);
+            cpu.memory().write32(parameters_address + tail + 16,
+                                 parameters.FullScreen_RefreshRateInHz);
+            cpu.memory().write32(parameters_address + tail + 20, parameters.PresentationInterval);
+            if (SUCCEEDED(static_cast<HRESULT>(result))) {
+                object_iterator->second.stream_zero_buffer = 0;
+                object_iterator->second.stream_zero_stride = 0;
+                object_iterator->second.index_buffer = 0;
+            }
+            break;
+        }
         case 17: {
             RECT source{};
             RECT destination{};

@@ -1256,6 +1256,24 @@ int run_sync_selftest() {
                       SUCCEEDED(base_device->EndScene()) &&
                       SUCCEEDED(base_device->Present(nullptr, nullptr, device_window, nullptr)),
                   "sync selftest: execute Direct3D scene methods");
+            D3DPRESENT_PARAMETERS reset = presentation;
+            reset.BackBufferWidth = 80;
+            reset.BackBufferHeight = 48;
+            reset.BackBufferCount = 0;
+            D3DPRESENT_PARAMETERS invalid_reset = reset;
+            invalid_reset.SwapEffect = static_cast<D3DSWAPEFFECT>(0);
+            check(FAILED(base_device->Reset(&invalid_reset)),
+                  "sync selftest: propagate native Direct3D reset failure");
+            check(SUCCEEDED(base_device->Reset(&reset)) && reset.BackBufferWidth == 80 &&
+                      reset.BackBufferHeight == 48 && reset.BackBufferCount == 1 &&
+                      reset.BackBufferFormat == D3DFMT_X8R8G8B8,
+                  "sync selftest: reset Direct3D presentation parameters");
+            check(FAILED(base_device->Reset(nullptr)),
+                  "sync selftest: reject null Direct3D reset parameters");
+            invalid_reset = reset;
+            invalid_reset.hDeviceWindow = reinterpret_cast<HWND>(1);
+            check(FAILED(base_device->Reset(&invalid_reset)),
+                  "sync selftest: reject foreign Direct3D reset window");
             IDirect3DDevice9 *queried_device = nullptr;
             check(SUCCEEDED(base_device->QueryInterface(
                       __uuidof(IDirect3DDevice9), reinterpret_cast<void **>(&queried_device))) &&

@@ -4,6 +4,14 @@ A running record of what the coding agent changed while building CPUEmu, newest 
 emulator's own activity is visible through its logging system (see `README.md` → Logging);
 this file is the companion log of development decisions.
 
+## 2026-12-05 — Direct3D device reset
+
+- Added a PE32/PE32+ safe `IDirect3DDevice9::Reset` adapter that validates the in/out presentation
+  structure and device window, forwards only host-owned data, copies native normalization back to
+  guest memory, and clears proxy-tracked stream/index bindings after success.
+- Extended the synchronization fixture across native failure, successful normalization, null
+  input, and foreign-window rejection. This targets GameMaker's observed reset-recovery path.
+
 ## 2026-12-05 — Packed floating-point sign masks
 
 - Implemented legacy SSE/SSE2 `MOVMSKPS`/`MOVMSKPD` register forms with zero-extending GPR
