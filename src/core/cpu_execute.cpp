@@ -2405,12 +2405,15 @@ void Cpu::step() {
         if (second == 0x10 || second == 0x11) {
             const auto decoded = decode_rm(rex);
             if (repeat_prefix == 0xf3) {
-                // MOVSS: only the low 32 bits move; the rest of the destination is preserved.
                 if (second == 0x10) {
-                    const auto source = decoded.rm.is_register
-                                            ? xmm_[decoded.rm.register_index][0] & 0xffffffffULL
-                                            : memory_.read32(decoded.rm.address);
-                    xmm_[decoded.reg][0] = (xmm_[decoded.reg][0] & 0xffffffff00000000ULL) | source;
+                    if (decoded.rm.is_register) {
+                        // The register form preserves bits 127:32 of the destination.
+                        xmm_[decoded.reg][0] = (xmm_[decoded.reg][0] & 0xffffffff00000000ULL) |
+                                               (xmm_[decoded.rm.register_index][0] & 0xffffffffULL);
+                    } else {
+                        // The memory-load form clears bits 127:32 of the destination.
+                        xmm_[decoded.reg] = {memory_.read32(decoded.rm.address), 0};
+                    }
                 } else {
                     const auto destination =
                         decoded.rm.is_register ? decoded.rm.register_index : decoded.rm.address;

@@ -1077,6 +1077,41 @@ void test_movlpd_movhpd() {
     require(rejected, "MOVLPD rejects the reserved register form");
 }
 
+void test_movss_forms() {
+    constexpr std::uint64_t code_address = 0x200000000ULL;
+    constexpr std::uint64_t data_address = 0x300000000ULL;
+    winemu::Memory memory;
+    memory.map(code_address, 0x1000, winemu::Read | winemu::Write | winemu::Execute, "code");
+    memory.map(data_address, 0x1000, winemu::Read | winemu::Write, "data");
+    const std::vector<std::uint8_t> code{
+        0x0f, 0x10, 0x07,             // movups xmm0, [rdi]
+        0xf3, 0x0f, 0x10, 0x4f, 0x20, // movss xmm1, [rdi+20h]
+        0x0f, 0x11, 0x4f, 0x30,       // movups [rdi+30h], xmm1
+        0x0f, 0x10, 0x4f, 0x10,       // movups xmm1, [rdi+10h]
+        0xf3, 0x0f, 0x10, 0xc8,       // movss xmm1, xmm0
+        0x0f, 0x11, 0x4f, 0x40,       // movups [rdi+40h], xmm1
+    };
+    memory.write(code_address, code);
+    memory.write64(data_address, 0x1122334455667788ULL);
+    memory.write64(data_address + 8, 0x99aabbccddeeff00ULL);
+    memory.write64(data_address + 0x10, 0x0123456789abcdefULL);
+    memory.write64(data_address + 0x18, 0xfedcba9876543210ULL);
+    memory.write32(data_address + 0x20, 0x0badc0de);
+    winemu::Cpu cpu(memory);
+    cpu.reset(code_address, data_address + 0xff8);
+    cpu.set_reg(winemu::Rdi, data_address);
+    for (unsigned instruction = 0; instruction < 6; ++instruction) {
+        cpu.step();
+    }
+    require(memory.read32(data_address + 0x30) == 0x0badc0de &&
+                memory.read64(data_address + 0x34) == 0 && memory.read32(data_address + 0x3c) == 0,
+            "MOVSS memory load clears destination bits 127:32");
+    require(memory.read32(data_address + 0x40) == 0x55667788 &&
+                memory.read32(data_address + 0x44) == 0x01234567 &&
+                memory.read64(data_address + 0x48) == 0xfedcba9876543210ULL,
+            "MOVSS register load preserves destination bits 127:32");
+}
+
 void test_pextrw() {
     constexpr std::uint64_t code_address = 0x200000000ULL;
     constexpr std::uint64_t data_address = 0x300000000ULL;
