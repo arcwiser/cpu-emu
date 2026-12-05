@@ -2096,6 +2096,23 @@ int run_sync_selftest() {
     if (event != nullptr) {
         CloseHandle(event);
     }
+
+    const HANDLE legacy_event =
+        CreateEventW(nullptr, TRUE, TRUE, L"CPUEmu legacy synchronization event");
+    check(legacy_event != nullptr && WaitForSingleObject(legacy_event, 0) == WAIT_OBJECT_0 &&
+              WaitForSingleObject(legacy_event, 0) == WAIT_OBJECT_0,
+          "sync selftest: create an initially signaled manual-reset legacy event");
+    check(legacy_event != nullptr && ResetEvent(legacy_event) != FALSE &&
+              WaitForSingleObject(legacy_event, 0) == WAIT_TIMEOUT,
+          "sync selftest: reset a legacy event through its opaque guest handle");
+    if (legacy_event != nullptr) {
+        CloseHandle(legacy_event);
+    }
+    SetLastError(ERROR_SUCCESS);
+    check(CreateEventW(reinterpret_cast<LPSECURITY_ATTRIBUTES>(1), FALSE, FALSE, nullptr) ==
+                  nullptr &&
+              GetLastError() == ERROR_NOT_SUPPORTED,
+          "sync selftest: reject legacy event security attributes without dereferencing them");
     if (timer != nullptr) {
         CloseHandle(timer);
     }

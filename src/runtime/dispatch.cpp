@@ -896,6 +896,23 @@ bool Runtime::dispatch(Cpu &cpu, std::uint32_t &exit_code, bool &exited) {
             finish_call(4);
             break;
         }
+        if (thunk_name.ends_with("!CreateEventW")) {
+            if (argument(0) != 0) {
+                last_error_ = ERROR_NOT_SUPPORTED;
+                cpu.set_reg(Rax, 0);
+            } else {
+                const auto name = isolate_name(argument(3));
+                ::SetLastError(ERROR_SUCCESS);
+                const auto handle = ::CreateEventW(nullptr, argument(1) != 0, argument(2) != 0,
+                                                   name.empty() ? nullptr : name.c_str());
+                cpu.set_reg(Rax, add_handle(handle));
+                if (handle != nullptr) {
+                    last_error_ = ::GetLastError();
+                }
+            }
+            finish_call(4);
+            break;
+        }
         if (thunk_name.ends_with("!CreateWaitableTimerW")) {
             if (argument(0) != 0) {
                 last_error_ = ERROR_NOT_SUPPORTED;

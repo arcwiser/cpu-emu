@@ -182,7 +182,7 @@ std::uint64_t Runtime::resolve_import(const std::string &module, const std::stri
         api = Api::GuestSrwLock;
     } else if (kernel_module &&
                (name == "CreateMutexExW" || name == "CreateSemaphoreExW" ||
-                name == "OpenSemaphoreW" || name == "CreateEventExW" ||
+                name == "OpenSemaphoreW" || name == "CreateEventW" || name == "CreateEventExW" ||
                 name == "CreateWaitableTimerW" || name == "SetWaitableTimer" ||
                 name == "CancelWaitableTimer" || name == "WaitForSingleObject" ||
                 name == "WaitForSingleObjectEx" || name == "ReleaseMutex" ||

@@ -4,6 +4,14 @@ A running record of what the coding agent changed while building CPUEmu, newest 
 emulator's own activity is visible through its logging system (see `README.md` → Logging);
 this file is the companion log of development decisions.
 
+## 2026-12-05 — Opaque legacy event handles
+
+- Routed `CreateEventW` through the guest synchronization adapter used by scheduler-aware waits,
+  keeping the native event handle in runtime-owned state and isolating guest-visible names.
+- Refused non-null security attributes without dereferencing or forwarding their guest pointer.
+- Added manual-reset, initial-state, reset, wait, lifetime, and invalid-security regressions. The
+  installed Undertale executable imports this legacy entry point; the game was not launched.
+
 ## 2026-12-05 — Scheduler-owned critical sections
 
 - Replaced no-op `EnterCriticalSection`, `LeaveCriticalSection`, and
