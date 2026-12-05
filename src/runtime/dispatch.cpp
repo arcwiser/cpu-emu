@@ -718,12 +718,23 @@ bool Runtime::dispatch(Cpu &cpu, std::uint32_t &exit_code, bool &exited) {
     case Api::GuestPathMutation: {
         const auto ansi = thunk_name.ends_with("A");
         const auto move = thunk_name.find("!MoveFile") != std::string::npos;
+        const auto create_directory = thunk_name.find("!CreateDirectory") != std::string::npos;
+        const auto remove_directory = thunk_name.find("!RemoveDirectory") != std::string::npos;
+        const auto argument_count = move || create_directory ? 2U : 1U;
         const auto source_address = argument(0);
         const auto destination_address = move ? argument(1) : 0;
         if (source_address == 0 || (move && destination_address == 0)) {
             last_error_ = ERROR_INVALID_PARAMETER;
             cpu.set_reg(Rax, FALSE);
-            finish_call(move ? 2 : 1);
+            finish_call(argument_count);
+            break;
+        }
+        if (create_directory && argument(1) != 0) {
+            // SECURITY_ATTRIBUTES contains host-sized pointers and may retain a descriptor. Refuse
+            // guest-owned attributes instead of handing their address to the host kernel.
+            last_error_ = ERROR_NOT_SUPPORTED;
+            cpu.set_reg(Rax, FALSE);
+            finish_call(argument_count);
             break;
         }
 
@@ -734,6 +745,10 @@ bool Runtime::dispatch(Cpu &cpu, std::uint32_t &exit_code, bool &exited) {
                 if (move) {
                     const auto destination = cpu.memory().read_c_string(destination_address);
                     result = ::MoveFileA(source.c_str(), destination.c_str());
+                } else if (create_directory) {
+                    result = ::CreateDirectoryA(source.c_str(), nullptr);
+                } else if (remove_directory) {
+                    result = ::RemoveDirectoryA(source.c_str());
                 } else {
                     result = ::DeleteFileA(source.c_str());
                 }
@@ -742,6 +757,10 @@ bool Runtime::dispatch(Cpu &cpu, std::uint32_t &exit_code, bool &exited) {
                 if (move) {
                     const auto destination = cpu.memory().read_wide_string(destination_address);
                     result = ::MoveFileW(source.c_str(), destination.c_str());
+                } else if (create_directory) {
+                    result = ::CreateDirectoryW(source.c_str(), nullptr);
+                } else if (remove_directory) {
+                    result = ::RemoveDirectoryW(source.c_str());
                 } else {
                     result = ::DeleteFileW(source.c_str());
                 }
@@ -753,7 +772,7 @@ bool Runtime::dispatch(Cpu &cpu, std::uint32_t &exit_code, bool &exited) {
             last_error_ = ERROR_INVALID_PARAMETER;
         }
         cpu.set_reg(Rax, result);
-        finish_call(move ? 2 : 1);
+        finish_call(argument_count);
         break;
     }
     case Api::GuestCloseHandle: {

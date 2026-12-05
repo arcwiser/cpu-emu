@@ -131,8 +131,10 @@ std::uint64_t Runtime::resolve_import(const std::string &module, const std::stri
         api = Api::GuestFileInformation;
     } else if (kernel_module && name == "FlushFileBuffers") {
         api = Api::GuestFlushFileBuffers;
-    } else if (kernel_module && (name == "DeleteFileA" || name == "DeleteFileW" ||
-                                 name == "MoveFileA" || name == "MoveFileW")) {
+    } else if (kernel_module &&
+               (name == "DeleteFileA" || name == "DeleteFileW" || name == "MoveFileA" ||
+                name == "MoveFileW" || name == "CreateDirectoryA" || name == "CreateDirectoryW" ||
+                name == "RemoveDirectoryA" || name == "RemoveDirectoryW")) {
         api = Api::GuestPathMutation;
     } else if (kernel_module && name == "WriteFile") {
         api = Api::WriteFile;

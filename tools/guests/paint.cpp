@@ -915,6 +915,21 @@ int run_sync_selftest() {
     SetLastError(ERROR_SUCCESS);
     check(DeleteFileW(nullptr) == FALSE && GetLastError() == ERROR_INVALID_PARAMETER,
           "sync selftest: reject null guest persistence paths");
+    constexpr wchar_t persistence_directory[] = L"cpuemu-paint-persistence-directory.tmp";
+    static_cast<void>(RemoveDirectoryW(persistence_directory));
+    check(CreateDirectoryW(persistence_directory, nullptr) != FALSE,
+          "sync selftest: create a guest persistence directory");
+    SetLastError(ERROR_SUCCESS);
+    check(CreateDirectoryW(persistence_directory, nullptr) == FALSE &&
+              GetLastError() == ERROR_ALREADY_EXISTS,
+          "sync selftest: preserve native create-directory failure");
+    SetLastError(ERROR_SUCCESS);
+    check(CreateDirectoryW(L"cpuemu-paint-rejected-directory.tmp",
+                           reinterpret_cast<SECURITY_ATTRIBUTES *>(1)) == FALSE &&
+              GetLastError() == ERROR_NOT_SUPPORTED,
+          "sync selftest: reject guest security attributes for directories");
+    check(RemoveDirectoryA("cpuemu-paint-persistence-directory.tmp") != FALSE,
+          "sync selftest: remove a guest persistence directory through ANSI input");
     SetLastError(ERROR_SUCCESS);
     check(FlushFileBuffers(reinterpret_cast<HANDLE>(0x1234)) == FALSE &&
               GetLastError() == ERROR_INVALID_HANDLE,

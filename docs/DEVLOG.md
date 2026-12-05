@@ -1343,3 +1343,12 @@ Baseline reconstructed from the tree: PE32+ loader, x86-64 interpreter with sele
 TEB/PEB setup, guest heap, Win32 window bridging, and the Windows 11 `notepad.exe` smoke
 test. Command-line form was `winemu <exe> [--limit <n>]` with a single ad-hoc trace
 environment variable.
+
+## 2026-12-05 — Guest directory mutations
+
+- Added bounded ANSI and Unicode `CreateDirectory`/`RemoveDirectory` adapters so PE guests can
+  create persistence directories without falling into native-pointer import stubs.
+- Guest security-attribute pointers fail closed with `ERROR_NOT_SUPPORTED`; native path errors are
+  preserved in per-thread guest last-error state.
+- Extended the Paint self-test with directory creation, duplicate creation, safe attribute refusal,
+  and ANSI removal coverage.
