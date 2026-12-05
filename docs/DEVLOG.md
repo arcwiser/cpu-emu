@@ -4,6 +4,16 @@ A running record of what the coding agent changed while building CPUEmu, newest 
 emulator's own activity is visible through its logging system (see `README.md` → Logging);
 this file is the companion log of development decisions.
 
+## 2026-12-05 — Scheduler-owned critical sections
+
+- Replaced no-op `EnterCriticalSection`, `LeaveCriticalSection`, and
+  `TryEnterCriticalSection` adapters with recursive ownership tracked by guest thread ID.
+- Contending guest threads now suspend cooperatively and acquire the section before returning
+  from `EnterCriticalSection`, preventing scheduler quanta from interleaving protected mutations.
+- Extended the Paint synchronization fixture with recursive entry, blocked-worker, and wakeup
+  coverage. This closes a concrete race in Undertale's embedded OpenAL worker; no long game probe
+  was run.
+
 ## 2026-12-05 — Wall-clock probe limits
 
 - Added `--time-limit <seconds>` so slow guests can be bounded by elapsed time independently of

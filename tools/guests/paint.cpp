@@ -146,6 +146,26 @@ DWORD WINAPI tls_isolation_worker(void *parameter) {
 
 DWORD WINAPI explicit_exit_worker(void *) { ExitThread(9); }
 
+struct CriticalSectionState {
+    CRITICAL_SECTION section;
+    volatile LONG worker_started;
+    volatile LONG worker_try_entered;
+    volatile LONG protected_value;
+};
+
+DWORD WINAPI critical_section_worker(void *parameter) {
+    auto &state = *static_cast<CriticalSectionState *>(parameter);
+    InterlockedExchange(&state.worker_started, 1);
+    if (TryEnterCriticalSection(&state.section) != FALSE) {
+        InterlockedExchange(&state.worker_try_entered, 1);
+        LeaveCriticalSection(&state.section);
+    }
+    EnterCriticalSection(&state.section);
+    InterlockedExchange(&state.protected_value, 2);
+    LeaveCriticalSection(&state.section);
+    return 0;
+}
+
 struct ThreadMessageState {
     UINT message;
     WPARAM word_parameter;
@@ -839,6 +859,31 @@ int run_sync_selftest() {
     check(PostThreadMessageW(0xf00d, WM_APP, 0, 0) == FALSE &&
               GetLastError() == ERROR_INVALID_THREAD_ID,
           "sync selftest: reject an unknown guest message thread");
+    CriticalSectionState critical_state{};
+    InitializeCriticalSection(&critical_state.section);
+    EnterCriticalSection(&critical_state.section);
+    check(TryEnterCriticalSection(&critical_state.section) != FALSE,
+          "sync selftest: recursively enter an owned critical section");
+    InterlockedExchange(&critical_state.protected_value, 1);
+    const auto critical_thread =
+        CreateThread(nullptr, 0, critical_section_worker, &critical_state, 0, nullptr);
+    Sleep(1);
+    check(critical_thread != nullptr && critical_state.worker_started == 1 &&
+              critical_state.worker_try_entered == 0 && critical_state.protected_value == 1,
+          "sync selftest: reject try-enter and block a competing guest thread");
+    LeaveCriticalSection(&critical_state.section);
+    Sleep(1);
+    check(critical_state.protected_value == 1,
+          "sync selftest: retain a recursively owned critical section");
+    LeaveCriticalSection(&critical_state.section);
+    check(critical_thread != nullptr &&
+              WaitForSingleObject(critical_thread, INFINITE) == WAIT_OBJECT_0 &&
+              critical_state.protected_value == 2,
+          "sync selftest: wake a guest thread after the final critical-section leave");
+    if (critical_thread != nullptr) {
+        CloseHandle(critical_thread);
+    }
+    DeleteCriticalSection(&critical_state.section);
     if (tls_state.index != TLS_OUT_OF_INDEXES) {
         TlsFree(tls_state.index);
     }

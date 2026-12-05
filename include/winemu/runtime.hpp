@@ -127,6 +127,7 @@ class Runtime {
         bool waiting = false;
         void *wait_handle = nullptr;
         std::uint64_t wait_thread_handle = 0;
+        std::uint64_t wait_critical_section = 0;
         std::uint64_t wait_deadline = 0;
         std::unordered_map<std::uint32_t, std::uint64_t> tls_values;
         std::unordered_map<std::uint32_t, std::uint64_t> fls_values;
@@ -155,7 +156,13 @@ class Runtime {
     bool main_thread_waiting_ = false;
     void *main_thread_wait_handle_ = nullptr;
     std::uint64_t main_thread_wait_thread_handle_ = 0;
+    std::uint64_t main_thread_wait_critical_section_ = 0;
     std::uint64_t main_thread_wait_deadline_ = 0;
+    struct GuestCriticalSection {
+        std::uint32_t owner_thread_id = 0;
+        std::uint32_t recursion = 0;
+    };
+    std::unordered_map<std::uint64_t, GuestCriticalSection> guest_critical_sections_;
     std::uint64_t host_gdiplus_token_ = 0;
     std::filesystem::path guest_executable_;
     void *resource_module_ = nullptr;

@@ -156,7 +156,9 @@ RunResult Runtime::run(const std::filesystem::path &executable, std::uint64_t in
     main_thread_waiting_ = false;
     main_thread_wait_handle_ = nullptr;
     main_thread_wait_thread_handle_ = 0;
+    main_thread_wait_critical_section_ = 0;
     main_thread_wait_deadline_ = 0;
+    guest_critical_sections_.clear();
     class_window_procedures_.clear();
     atom_window_procedures_.clear();
     window_procedures_.clear();
@@ -617,9 +619,32 @@ RunResult Runtime::run(const std::filesystem::path &executable, std::uint64_t in
             }
         }
         constexpr std::uint64_t scheduler_quantum = 1024;
-        const auto poll_wait = [&](Cpu &waiting_cpu, bool &waiting, void *&wait_handle,
-                                   std::uint64_t &wait_thread_handle, std::uint64_t wait_deadline) {
+        const auto poll_wait = [&](Cpu &waiting_cpu, std::uint32_t thread_id, bool &waiting,
+                                   void *&wait_handle, std::uint64_t &wait_thread_handle,
+                                   std::uint64_t &wait_critical_section,
+                                   std::uint64_t wait_deadline) {
             if (!waiting) {
+                return;
+            }
+            if (wait_critical_section != 0) {
+                auto &section = guest_critical_sections_[wait_critical_section];
+                if (section.owner_thread_id != 0) {
+                    return;
+                }
+                section.owner_thread_id = thread_id;
+                section.recursion = 1;
+                const auto lock_offset = guest_is_64_bit_ ? 8U : 4U;
+                const auto recursion_offset = guest_is_64_bit_ ? 12U : 8U;
+                const auto owner_offset = guest_is_64_bit_ ? 16U : 12U;
+                waiting_cpu.memory().write32(wait_critical_section + lock_offset, 0);
+                waiting_cpu.memory().write32(wait_critical_section + recursion_offset, 1);
+                if (guest_is_64_bit_) {
+                    waiting_cpu.memory().write64(wait_critical_section + owner_offset, thread_id);
+                } else {
+                    waiting_cpu.memory().write32(wait_critical_section + owner_offset, thread_id);
+                }
+                wait_critical_section = 0;
+                waiting = false;
                 return;
             }
             if (wait_thread_handle != 0) {
@@ -686,8 +711,9 @@ RunResult Runtime::run(const std::filesystem::path &executable, std::uint64_t in
                 fault_thread_id = 1;
                 last_error_ = main_thread_last_error_;
                 detail::set_callback_context(*this, cpu, exit_code, exited);
-                poll_wait(cpu, main_thread_waiting_, main_thread_wait_handle_,
-                          main_thread_wait_thread_handle_, main_thread_wait_deadline_);
+                poll_wait(cpu, 1, main_thread_waiting_, main_thread_wait_handle_,
+                          main_thread_wait_thread_handle_, main_thread_wait_critical_section_,
+                          main_thread_wait_deadline_);
                 const auto main_quantum_end = cpu.instructions() + scheduler_quantum;
                 while (!exited && !main_thread_completed_ && !main_thread_waiting_ &&
                        cpu.instructions() < main_quantum_end) {
@@ -722,8 +748,9 @@ RunResult Runtime::run(const std::filesystem::path &executable, std::uint64_t in
                         thread.cpu->set_reg(Rcx, thread.start_parameter);
                     }
                 }
-                poll_wait(*thread.cpu, thread.waiting, thread.wait_handle,
-                          thread.wait_thread_handle, thread.wait_deadline);
+                poll_wait(*thread.cpu, thread.id, thread.waiting, thread.wait_handle,
+                          thread.wait_thread_handle, thread.wait_critical_section,
+                          thread.wait_deadline);
                 const auto thread_quantum_end = thread.cpu->instructions() + scheduler_quantum;
                 while (!exited && !thread.completed && !thread.waiting &&
                        thread.cpu->instructions() < thread_quantum_end) {

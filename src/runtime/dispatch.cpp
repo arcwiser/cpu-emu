@@ -1315,6 +1315,7 @@ bool Runtime::dispatch(Cpu &cpu, std::uint32_t &exit_code, bool &exited) {
             cpu.memory().write32(destination + offset, 0);
         }
         cpu.memory().write32(destination + (guest_is_64_bit_ ? 8U : 4U), UINT32_MAX);
+        guest_critical_sections_[destination] = {};
         const bool returns_status = thunk_name.ends_with("InitializeCriticalSectionAndSpinCount");
         if (returns_status) {
             cpu.set_reg(Rax, 1);
@@ -1322,13 +1323,85 @@ bool Runtime::dispatch(Cpu &cpu, std::uint32_t &exit_code, bool &exited) {
         finish_call(returns_status ? 2 : 1);
         break;
     }
-    case Api::CriticalSectionOperation:
+    case Api::CriticalSectionOperation: {
+        const auto address = argument(0);
+        auto write_state = [&](const GuestCriticalSection &section) {
+            const auto lock_offset = guest_is_64_bit_ ? 8U : 4U;
+            const auto recursion_offset = guest_is_64_bit_ ? 12U : 8U;
+            const auto owner_offset = guest_is_64_bit_ ? 16U : 12U;
+            cpu.memory().write32(address + lock_offset,
+                                 section.owner_thread_id == 0 ? UINT32_MAX : section.recursion - 1);
+            cpu.memory().write32(address + recursion_offset, section.recursion);
+            if (guest_is_64_bit_) {
+                cpu.memory().write64(address + owner_offset, section.owner_thread_id);
+            } else {
+                cpu.memory().write32(address + owner_offset, section.owner_thread_id);
+            }
+        };
+        if (thunk_name.ends_with("!DeleteCriticalSection")) {
+            guest_critical_sections_.erase(address);
+        } else if (thunk_name.ends_with("!LeaveCriticalSection")) {
+            auto section = guest_critical_sections_.find(address);
+            if (section != guest_critical_sections_.end() &&
+                section->second.owner_thread_id == active_guest_thread_id_ &&
+                section->second.recursion != 0) {
+                if (--section->second.recursion == 0) {
+                    section->second.owner_thread_id = 0;
+                }
+                write_state(section->second);
+            }
+        } else {
+            auto &section = guest_critical_sections_[address];
+            if (section.owner_thread_id == 0 ||
+                section.owner_thread_id == active_guest_thread_id_) {
+                section.owner_thread_id = active_guest_thread_id_;
+                ++section.recursion;
+                write_state(section);
+            } else if (active_guest_thread_id_ == 1) {
+                main_thread_waiting_ = true;
+                main_thread_wait_handle_ = nullptr;
+                main_thread_wait_thread_handle_ = 0;
+                main_thread_wait_critical_section_ = address;
+                main_thread_wait_deadline_ = UINT64_MAX;
+            } else {
+                for (auto &thread : guest_threads_) {
+                    if (thread.id == active_guest_thread_id_) {
+                        thread.waiting = true;
+                        thread.wait_handle = nullptr;
+                        thread.wait_thread_handle = 0;
+                        thread.wait_critical_section = address;
+                        thread.wait_deadline = UINT64_MAX;
+                        break;
+                    }
+                }
+            }
+        }
         finish_call(1);
         break;
-    case Api::CriticalSectionTry:
-        cpu.set_reg(Rax, 1);
+    }
+    case Api::CriticalSectionTry: {
+        const auto address = argument(0);
+        auto &section = guest_critical_sections_[address];
+        const auto acquired =
+            section.owner_thread_id == 0 || section.owner_thread_id == active_guest_thread_id_;
+        if (acquired) {
+            section.owner_thread_id = active_guest_thread_id_;
+            ++section.recursion;
+            const auto lock_offset = guest_is_64_bit_ ? 8U : 4U;
+            const auto recursion_offset = guest_is_64_bit_ ? 12U : 8U;
+            const auto owner_offset = guest_is_64_bit_ ? 16U : 12U;
+            cpu.memory().write32(address + lock_offset, section.recursion - 1);
+            cpu.memory().write32(address + recursion_offset, section.recursion);
+            if (guest_is_64_bit_) {
+                cpu.memory().write64(address + owner_offset, active_guest_thread_id_);
+            } else {
+                cpu.memory().write32(address + owner_offset, active_guest_thread_id_);
+            }
+        }
+        cpu.set_reg(Rax, acquired ? 1 : 0);
         finish_call(1);
         break;
+    }
     case Api::InterlockedOperation: {
         const auto destination = argument(0);
         const bool wide =
