@@ -376,6 +376,163 @@ void make_guest_thread(const std::filesystem::path &path, const bool fault_worke
     write_pe(path, section, imports_rva, 40, iat_rva, 48);
 }
 
+// Builds a PE32 guest whose main thread recursively owns a critical section while a worker
+// contends for it. The worker must remain blocked until the final leave, then acquire the section
+// and publish its result before the main thread's join completes.
+void make_guest_critical_section32(const std::filesystem::path &path) {
+    constexpr std::uint32_t image_base32 = 0x00400000;
+    constexpr std::uint32_t worker_rva = 0x1180;
+    constexpr std::uint32_t critical_section_rva = 0x11c0;
+    constexpr std::uint32_t worker_started_rva = 0x11d8;
+    constexpr std::uint32_t protected_value_rva = 0x11dc;
+    constexpr std::uint32_t thread_id_rva = 0x11e0;
+    constexpr std::uint32_t thread_handle_rva = 0x11e4;
+    constexpr std::uint32_t imports_rva = 0x1200;
+    constexpr std::uint32_t dll_rva = 0x1240;
+    constexpr std::uint32_t int_rva = 0x1260;
+    constexpr std::uint32_t iat_rva = 0x1284;
+    constexpr std::array<std::uint32_t, 8> name_rvas{
+        0x12a8, 0x12d0, 0x12f0, 0x1310, 0x1330, 0x1340, 0x1360, 0x1380,
+    };
+    const auto absolute = [](const std::uint32_t rva) { return image_base32 + rva; };
+
+    std::vector<std::uint8_t> section(0x500);
+    std::vector<std::uint8_t> code;
+    const auto emit = [&](std::initializer_list<std::uint8_t> bytes) {
+        code.insert(code.end(), bytes.begin(), bytes.end());
+    };
+    const auto emit32 = [&](const std::uint32_t value) { append32(code, value); };
+    const auto call_iat = [&](const std::uint32_t index) {
+        emit({0xff, 0x15});
+        emit32(absolute(iat_rva + index * 4));
+    };
+    const auto branch = [&](std::initializer_list<std::uint8_t> opcode) {
+        emit(opcode);
+        const auto displacement = code.size();
+        emit32(0);
+        return displacement;
+    };
+    const auto patch = [&](const std::size_t displacement, const std::size_t target) {
+        put32(code, displacement,
+              static_cast<std::uint32_t>(static_cast<std::int32_t>(target) -
+                                         static_cast<std::int32_t>(displacement + 4)));
+    };
+
+    emit({0x55, 0x8b, 0xec}); // push ebp; mov ebp,esp
+    emit({0x68});
+    emit32(absolute(critical_section_rva));
+    call_iat(0); // InitializeCriticalSection
+    emit({0x68});
+    emit32(absolute(critical_section_rva));
+    call_iat(1); // EnterCriticalSection
+    emit({0x68});
+    emit32(absolute(critical_section_rva));
+    call_iat(1); // recursive EnterCriticalSection
+    emit({0x68});
+    emit32(absolute(thread_id_rva));
+    emit({0x6a, 0x00, 0x68});
+    emit32(absolute(critical_section_rva));
+    emit({0x68});
+    emit32(absolute(worker_rva));
+    emit({0x6a, 0x00, 0x6a, 0x00});
+    call_iat(3); // CreateThread
+    emit({0x85, 0xc0});
+    const auto create_failed = branch({0x0f, 0x84});
+    emit({0xa3});
+    emit32(absolute(thread_handle_rva));
+    emit({0x6a, 0x01});
+    call_iat(4); // Sleep
+    emit({0x83, 0x3d});
+    emit32(absolute(worker_started_rva));
+    emit({0x01});
+    const auto worker_not_started = branch({0x0f, 0x85});
+    emit({0x83, 0x3d});
+    emit32(absolute(protected_value_rva));
+    emit({0x00});
+    const auto worker_entered_early = branch({0x0f, 0x85});
+    emit({0x68});
+    emit32(absolute(critical_section_rva));
+    call_iat(2); // first LeaveCriticalSection
+    emit({0x6a, 0x01});
+    call_iat(4); // Sleep
+    emit({0x83, 0x3d});
+    emit32(absolute(protected_value_rva));
+    emit({0x00});
+    const auto recursion_lost = branch({0x0f, 0x85});
+    emit({0x68});
+    emit32(absolute(critical_section_rva));
+    call_iat(2); // final LeaveCriticalSection
+    emit({0x68, 0xff, 0xff, 0xff, 0xff, 0xff, 0x35});
+    emit32(absolute(thread_handle_rva));
+    call_iat(5); // WaitForSingleObject
+    emit({0x85, 0xc0});
+    const auto wait_failed = branch({0x0f, 0x85});
+    emit({0x83, 0x3d});
+    emit32(absolute(protected_value_rva));
+    emit({0x01});
+    const auto worker_did_not_enter = branch({0x0f, 0x85});
+    emit({0xff, 0x35});
+    emit32(absolute(thread_handle_rva));
+    call_iat(6); // CloseHandle
+    emit({0x68});
+    emit32(absolute(critical_section_rva));
+    call_iat(7); // DeleteCriticalSection
+    emit({0x31, 0xc0});
+    const auto success = branch({0xe9});
+    const auto failure = code.size();
+    emit({0xb8, 0x01, 0x00, 0x00, 0x00});
+    const auto finish = code.size();
+    emit({0x8b, 0xe5, 0x5d, 0xc3});
+    patch(create_failed, failure);
+    patch(worker_not_started, failure);
+    patch(worker_entered_early, failure);
+    patch(recursion_lost, failure);
+    patch(wait_failed, failure);
+    patch(worker_did_not_enter, failure);
+    patch(success, finish);
+    std::copy(code.begin(), code.end(), section.begin());
+
+    std::vector<std::uint8_t> worker;
+    worker.insert(worker.end(), {0x53, 0x8b, 0x5c, 0x24, 0x08}); // push ebx; mov ebx,[esp+8]
+    worker.insert(worker.end(), {0xc7, 0x05});
+    append32(worker, absolute(worker_started_rva));
+    worker.insert(worker.end(), {0x01, 0x00, 0x00, 0x00});
+    worker.insert(worker.end(), {0x53, 0xff, 0x15});
+    append32(worker, absolute(iat_rva + 4)); // EnterCriticalSection
+    worker.insert(worker.end(), {0xc7, 0x05});
+    append32(worker, absolute(protected_value_rva));
+    worker.insert(worker.end(), {0x01, 0x00, 0x00, 0x00});
+    worker.insert(worker.end(), {0x53, 0xff, 0x15});
+    append32(worker, absolute(iat_rva + 8)); // LeaveCriticalSection
+    worker.insert(worker.end(), {0x31, 0xc0, 0x5b, 0xc2, 0x04, 0x00});
+    std::copy(worker.begin(), worker.end(),
+              section.begin() + static_cast<std::ptrdiff_t>(worker_rva - section_rva));
+
+    const auto offset = [](const std::uint32_t rva) { return rva - section_rva; };
+    put32(section, offset(imports_rva), int_rva);
+    put32(section, offset(imports_rva) + 12, dll_rva);
+    put32(section, offset(imports_rva) + 16, iat_rva);
+    const std::string dll = "KERNEL32.dll";
+    std::copy(dll.begin(), dll.end(), section.begin() + offset(dll_rva));
+    const std::array<std::string, 8> imports{
+        "InitializeCriticalSection",
+        "EnterCriticalSection",
+        "LeaveCriticalSection",
+        "CreateThread",
+        "Sleep",
+        "WaitForSingleObject",
+        "CloseHandle",
+        "DeleteCriticalSection",
+    };
+    for (std::size_t index = 0; index < imports.size(); ++index) {
+        put32(section, offset(int_rva) + index * 4, name_rvas[index]);
+        put32(section, offset(iat_rva) + index * 4, name_rvas[index]);
+        std::copy(imports[index].begin(), imports[index].end(),
+                  section.begin() + offset(name_rvas[index]) + 2);
+    }
+    write_pe32(path, section, imports_rva, 40, iat_rva, 36);
+}
+
 // Imports GetErrorInfo by its documented OLEAUT32 ordinal and verifies that the no-error result
 // clears the guest output pointer instead of exposing a native COM object.
 void make_get_error_info(const std::filesystem::path &path) {

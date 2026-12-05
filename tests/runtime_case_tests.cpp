@@ -50,6 +50,12 @@ void test_apps() {
     {
         std::ostringstream output;
         winemu::Runtime runtime(output);
+        const auto result = runtime.run(apps / "critical32.exe");
+        require(result.exit_code == 0, "PE32 critical-section contention and recursion");
+    }
+    {
+        std::ostringstream output;
+        winemu::Runtime runtime(output);
         bool timed_out = false;
         try {
             static_cast<void>(

@@ -85,7 +85,9 @@ void write_pe(const std::filesystem::path &path, std::span<const std::uint8_t> s
     }
 }
 
-void write_pe32(const std::filesystem::path &path, std::span<const std::uint8_t> section) {
+void write_pe32(const std::filesystem::path &path, std::span<const std::uint8_t> section,
+                const std::uint32_t import_rva, const std::uint32_t import_size,
+                const std::uint32_t iat_rva, const std::uint32_t iat_size) {
     constexpr std::uint32_t headers_size = 0x200;
     constexpr std::uint32_t pe32_image_base = 0x00400000;
     const auto raw_size = align_up(static_cast<std::uint32_t>(section.size()), 0x200);
@@ -117,6 +119,10 @@ void write_pe32(const std::filesystem::path &path, std::span<const std::uint8_t>
     put32(file, optional + 80, 1024 * 1024);
     put32(file, optional + 84, 0x1000);
     put32(file, optional + 92, 16);
+    put32(file, optional + 96 + 8, import_rva);
+    put32(file, optional + 96 + 12, import_size);
+    put32(file, optional + 96 + 12 * 8, iat_rva);
+    put32(file, optional + 96 + 12 * 8 + 4, iat_size);
 
     const std::size_t section_header = optional + 0xe0;
     const std::string name = ".text";

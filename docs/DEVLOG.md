@@ -4,6 +4,13 @@ A running record of what the coding agent changed while building CPUEmu, newest 
 emulator's own activity is visible through its logging system (see `README.md` → Logging);
 this file is the companion log of development decisions.
 
+## 2026-12-05 — PE32 critical-section contention regression
+
+- Added a generated 32-bit guest whose main thread recursively owns a critical section while a
+  worker blocks, then verifies that the worker wakes only after the final leave.
+- This exercises the x86 structure offsets, stdcall cleanup, scheduler suspension, worker return,
+  and join path used by Undertale rather than relying only on the PE32+ Paint regression.
+
 ## 2026-12-05 — Opaque legacy event handles
 
 - Routed `CreateEventW` through the guest synchronization adapter used by scheduler-aware waits,

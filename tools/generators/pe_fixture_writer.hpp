@@ -18,6 +18,8 @@ void put64(std::vector<std::uint8_t> &bytes, std::size_t offset, std::uint64_t v
 void write_pe(const std::filesystem::path &path, std::span<const std::uint8_t> section,
               std::uint32_t import_rva = 0, std::uint32_t import_size = 0,
               std::uint32_t iat_rva = 0, std::uint32_t iat_size = 0);
-void write_pe32(const std::filesystem::path &path, std::span<const std::uint8_t> section);
+void write_pe32(const std::filesystem::path &path, std::span<const std::uint8_t> section,
+                std::uint32_t import_rva = 0, std::uint32_t import_size = 0,
+                std::uint32_t iat_rva = 0, std::uint32_t iat_size = 0);
 
 } // namespace cpuemu::fixtures
