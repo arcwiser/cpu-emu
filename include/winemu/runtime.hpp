@@ -5,6 +5,7 @@
 #include "winemu/pe.hpp"
 
 #include <array>
+#include <chrono>
 #include <cstdint>
 #include <deque>
 #include <filesystem>
@@ -29,7 +30,8 @@ class Runtime {
     ~Runtime();
     RunResult run(const std::filesystem::path &executable,
                   std::uint64_t instruction_limit = 10'000'000,
-                  const std::wstring &arguments = std::wstring());
+                  const std::wstring &arguments = std::wstring(),
+                  std::chrono::milliseconds wall_time_limit = std::chrono::milliseconds::max());
     std::intptr_t invoke_window_proc(Cpu &cpu, std::uint64_t window, std::uint32_t message,
                                      std::uint64_t word_parameter, std::int64_t long_parameter,
                                      std::uint32_t &exit_code, bool &exited);

@@ -3,6 +3,7 @@
 #include "winemu/runtime.hpp"
 
 #include <charconv>
+#include <chrono>
 #include <cstdint>
 #include <filesystem>
 #include <iostream>
@@ -23,6 +24,7 @@ void print_usage() {
                  "\n"
                  "options:\n"
                  "  --limit <count>      stop after <count> guest instructions (0 = no limit)\n"
+                 "  --time-limit <secs>  stop after <secs> wall-clock seconds (0 = no limit)\n"
                  "  -v, --verbose        log every guest API call and notable window message\n"
                  "  --log-level <level>  error, warn, info (default), api, or trace\n"
                  "  --log-file <path>    also write all log lines to <path>\n"
@@ -51,6 +53,7 @@ int main(int argc, char **argv) {
     logging::set_level(logging::Level::Info);
     std::filesystem::path program;
     std::uint64_t limit = 100'000'000;
+    std::uint64_t time_limit_seconds = 0;
     bool guest_arguments_mode = false;
     std::wstring guest_arguments;
     for (int index = 1; index < argc; ++index) {
@@ -77,6 +80,13 @@ int main(int argc, char **argv) {
         } else if (argument == "--limit") {
             if (!parse_limit(value(), limit)) {
                 std::cerr << "cpuemu: invalid instruction limit\n";
+                return 2;
+            }
+        } else if (argument == "--time-limit") {
+            if (!parse_limit(value(), time_limit_seconds) ||
+                time_limit_seconds >
+                    static_cast<std::uint64_t>(std::chrono::milliseconds::max().count() / 1000)) {
+                std::cerr << "cpuemu: invalid wall-clock time limit\n";
                 return 2;
             }
         } else if (argument == "-v" || argument == "--verbose") {
@@ -116,9 +126,12 @@ int main(int argc, char **argv) {
         logging::info("main", "starting guest '" + program.string() + "' with instruction limit " +
                                   (limit == 0 ? std::string("none") : std::to_string(limit)));
         winemu::Runtime runtime(std::cout);
-        const auto result =
-            runtime.run(program, limit == 0 ? std::numeric_limits<std::uint64_t>::max() : limit,
-                        guest_arguments);
+        const auto result = runtime.run(
+            program, limit == 0 ? std::numeric_limits<std::uint64_t>::max() : limit,
+            guest_arguments,
+            time_limit_seconds == 0 ? std::chrono::milliseconds::max()
+                                    : std::chrono::duration_cast<std::chrono::milliseconds>(
+                                          std::chrono::seconds(time_limit_seconds)));
         logging::info("main", "guest exited with code " + std::to_string(result.exit_code) +
                                   " after " + std::to_string(result.instructions) +
                                   " instructions");

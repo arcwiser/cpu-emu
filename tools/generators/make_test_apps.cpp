@@ -23,9 +23,11 @@ int main(int argc, char **argv) {
         const std::vector<std::uint8_t> sum{
             0xb9, 0x0a, 0, 0, 0, 0x31, 0xc0, 0x01, 0xc8, 0x83, 0xe9, 0x01, 0x75, 0xf9, 0xc3,
         };
+        const std::vector<std::uint8_t> spin{0xeb, 0xfe};
         write_pe(output / "exit42.exe", exit42);
         write_pe32(output / "exit32.exe", exit42);
         write_pe(output / "sum.exe", sum);
+        write_pe(output / "spin.exe", spin);
         make_hello(output / "hello.exe");
         make_winrt_activation(output / "winrt.exe");
         make_schedule_chore(output / "schedule.exe");

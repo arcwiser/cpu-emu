@@ -7,6 +7,7 @@
 #include "winemu/pe.hpp"
 #include "winemu/runtime.hpp"
 
+#include <chrono>
 #include <filesystem>
 #include <sstream>
 #include <stdexcept>
@@ -45,6 +46,18 @@ void test_apps() {
         winemu::Runtime runtime(output);
         const auto result = runtime.run(apps / "sum.exe");
         require(result.exit_code == 55, "sum result");
+    }
+    {
+        std::ostringstream output;
+        winemu::Runtime runtime(output);
+        bool timed_out = false;
+        try {
+            static_cast<void>(
+                runtime.run(apps / "spin.exe", UINT64_MAX, L"", std::chrono::milliseconds(1)));
+        } catch (const winemu::Error &error) {
+            timed_out = std::string(error.what()) == "wall-clock time limit exceeded";
+        }
+        require(timed_out, "wall-clock limit stops a spinning guest");
     }
     {
         std::ostringstream output;

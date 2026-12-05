@@ -4,6 +4,13 @@ A running record of what the coding agent changed while building CPUEmu, newest 
 emulator's own activity is visible through its logging system (see `README.md` → Logging);
 this file is the companion log of development decisions.
 
+## 2026-12-05 — Wall-clock probe limits
+
+- Added `--time-limit <seconds>` so slow guests can be bounded by elapsed time independently of
+  interpreted instruction throughput. Zero keeps the existing unlimited wall-clock behavior, and
+  the scheduler checks the deadline between quanta without introducing a host watchdog thread.
+- Added a generated spinning PE regression that must stop on a one-millisecond runtime deadline.
+
 ## 2026-12-05 — Guest worker fault diagnostics
 
 - Scheduler failures now report aggregate instructions and dump the CPU state for the guest thread

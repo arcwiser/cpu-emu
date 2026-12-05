@@ -56,6 +56,7 @@ add_custom_command(
         ${CMAKE_BINARY_DIR}/test-apps/exit42.exe
         ${CMAKE_BINARY_DIR}/test-apps/exit32.exe
         ${CMAKE_BINARY_DIR}/test-apps/sum.exe
+        ${CMAKE_BINARY_DIR}/test-apps/spin.exe
         ${CMAKE_BINARY_DIR}/test-apps/hello.exe
         ${CMAKE_BINARY_DIR}/test-apps/winrt.exe
         ${CMAKE_BINARY_DIR}/test-apps/schedule.exe
@@ -73,6 +74,7 @@ add_custom_target(generate_test_apps ALL DEPENDS
     ${CMAKE_BINARY_DIR}/test-apps/exit42.exe
     ${CMAKE_BINARY_DIR}/test-apps/exit32.exe
     ${CMAKE_BINARY_DIR}/test-apps/sum.exe
+    ${CMAKE_BINARY_DIR}/test-apps/spin.exe
     ${CMAKE_BINARY_DIR}/test-apps/hello.exe
     ${CMAKE_BINARY_DIR}/test-apps/winrt.exe
     ${CMAKE_BINARY_DIR}/test-apps/schedule.exe

@@ -125,6 +125,15 @@ build\cpuemu.exe program.exe --limit 20000000
 An instruction limit of `0` disables the limit. This is useful for known guests but is not
 recommended for first probes.
 
+Also bound slow guests by elapsed time, independently of instruction throughput:
+
+```powershell
+build\cpuemu.exe program.exe --limit 20000000 --time-limit 30
+```
+
+A wall-clock limit of `0` disables the time limit. The deadline is checked between scheduler
+quanta, so a currently executing native adapter must return before CPUEmu can stop the guest.
+
 ## Logging and diagnostics
 
 CPUEmu logs to stderr; guest stdout remains separate.
@@ -135,6 +144,7 @@ CPUEmu logs to stderr; guest stdout remains separate.
 | `cpuemu.exe app.exe -v` | `api` | Every adapted API call |
 | `cpuemu.exe app.exe -vv` | `trace` | Imports, mappings, and window callbacks |
 | `cpuemu.exe app.exe --log-file run.log` | Mirrors logs to a file | Sharing a reproducible failure |
+| `cpuemu.exe app.exe --time-limit 30` | Stops after 30 elapsed seconds | Bounding slow probes |
 | `cpuemu.exe --version` | Build version | Bug reports |
 | `cpuemu.exe --help` | Complete CLI usage | Option discovery |
 

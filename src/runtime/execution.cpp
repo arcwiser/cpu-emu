@@ -8,6 +8,7 @@
 #include "winemu/log.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <cstdio>
 #include <limits>
 #include <sstream>
@@ -80,7 +81,11 @@ std::string callee_saved_windows(const Cpu &cpu) {
 } // namespace detail
 
 RunResult Runtime::run(const std::filesystem::path &executable, std::uint64_t instruction_limit,
-                       const std::wstring &arguments) {
+                       const std::wstring &arguments,
+                       const std::chrono::milliseconds wall_time_limit) {
+    if (wall_time_limit < std::chrono::milliseconds::zero()) {
+        throw Error("wall-clock time limit cannot be negative");
+    }
     log::info("runtime", "loading guest '" + executable.string() + "'");
     Memory memory;
     thunks_.clear();
@@ -597,6 +602,9 @@ RunResult Runtime::run(const std::filesystem::path &executable, std::uint64_t in
     bool exited = false;
     Cpu *active_cpu = &cpu;
     std::uint32_t fault_thread_id = 1;
+    const auto wall_deadline = wall_time_limit == std::chrono::milliseconds::max()
+                                   ? std::chrono::steady_clock::time_point::max()
+                                   : std::chrono::steady_clock::now() + wall_time_limit;
     detail::set_callback_context(*this, cpu, exit_code, exited);
     log::info("runtime", "starting guest at entry " + log::hex(image.entry));
     try {
@@ -658,6 +666,9 @@ RunResult Runtime::run(const std::filesystem::path &executable, std::uint64_t in
             // owned by the last worker that happened to run.
             active_cpu = &cpu;
             fault_thread_id = 1;
+            if (std::chrono::steady_clock::now() >= wall_deadline) {
+                throw Error("wall-clock time limit exceeded");
+            }
             const auto total_instructions = [&] {
                 auto total = cpu.instructions();
                 for (const auto &thread : guest_threads_) {
