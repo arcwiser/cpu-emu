@@ -64,6 +64,7 @@ add_custom_command(
         ${CMAKE_BINARY_DIR}/test-apps/failfast.exe
         ${CMAKE_BINARY_DIR}/test-apps/mimetype.exe
         ${CMAKE_BINARY_DIR}/test-apps/thread.exe
+        ${CMAKE_BINARY_DIR}/test-apps/threadfault.exe
     COMMAND make_test_apps ${CMAKE_BINARY_DIR}/test-apps
     DEPENDS make_test_apps
     VERBATIM
@@ -80,6 +81,7 @@ add_custom_target(generate_test_apps ALL DEPENDS
     ${CMAKE_BINARY_DIR}/test-apps/failfast.exe
     ${CMAKE_BINARY_DIR}/test-apps/mimetype.exe
     ${CMAKE_BINARY_DIR}/test-apps/thread.exe
+    ${CMAKE_BINARY_DIR}/test-apps/threadfault.exe
 )
 add_dependencies(cpuemu_tests generate_test_apps)
 

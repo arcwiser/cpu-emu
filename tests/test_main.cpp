@@ -51,6 +51,7 @@ int main() {
         test_fail_fast_isolation();
         test_mime_type_marshaling();
         test_guest_thread_scheduling();
+        test_guest_thread_fault_diagnostics();
         std::cout << "all tests passed\n";
         return 0;
     } catch (const std::exception &error) {

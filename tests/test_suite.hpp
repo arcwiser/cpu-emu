@@ -50,5 +50,6 @@ void test_property_value();
 void test_fail_fast_isolation();
 void test_mime_type_marshaling();
 void test_guest_thread_scheduling();
+void test_guest_thread_fault_diagnostics();
 
 } // namespace winemu::tests

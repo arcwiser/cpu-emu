@@ -4,6 +4,16 @@ A running record of what the coding agent changed while building CPUEmu, newest 
 emulator's own activity is visible through its logging system (see `README.md` → Logging);
 this file is the companion log of development decisions.
 
+## 2026-12-05 — Guest worker fault diagnostics
+
+- Scheduler failures now report aggregate instructions and dump the CPU state for the guest thread
+  that actually faulted. Worker exceptions retain the original error while naming the worker ID,
+  and state dumps include the current RIP alongside recent instruction history.
+- Added a generated PE fixture whose independently scheduled worker deliberately reads address zero,
+  proving the report no longer attributes a worker failure to the main thread. This was exposed by
+  Undertale's post-reset null access being paired with an apparently unrelated main-thread history;
+  a future bounded probe can now identify whether a worker actually owns that failure.
+
 ## 2026-12-05 — Direct3D device reset
 
 - Added a PE32/PE32+ safe `IDirect3DDevice9::Reset` adapter that validates the in/out presentation

@@ -1,6 +1,7 @@
 #include "test_suite.hpp"
 
 #include "winemu/cpu.hpp"
+#include "winemu/error.hpp"
 #include "winemu/log.hpp"
 #include "winemu/memory.hpp"
 #include "winemu/pe.hpp"
@@ -150,6 +151,20 @@ void test_guest_thread_scheduling() {
     winemu::Runtime runtime(output);
     const auto result = runtime.run(WINEMU_TEST_APPS_DIR "/thread.exe");
     require(result.exit_code == 0, "independent CreateThread execution context");
+}
+
+void test_guest_thread_fault_diagnostics() {
+    std::ostringstream output;
+    winemu::Runtime runtime(output);
+    bool reported_worker = false;
+    try {
+        static_cast<void>(runtime.run(WINEMU_TEST_APPS_DIR "/threadfault.exe"));
+    } catch (const winemu::Error &error) {
+        const std::string message = error.what();
+        reported_worker = message.find("guest thread 2") != std::string::npos &&
+                          message.find("unmapped memory access at 0x0") != std::string::npos;
+    }
+    require(reported_worker, "worker fault identifies its guest thread and original failure");
 }
 
 } // namespace winemu::tests

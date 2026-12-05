@@ -51,6 +51,7 @@ std::string cpu_state_dump(const Cpu &cpu) {
         stream << register_names[index] << '=' << log::hex(cpu.reg(static_cast<Register>(index)))
                << ((index % 4) == 3 ? '\n' : ' ');
     }
+    stream << "rip=" << log::hex(cpu.rip()) << '\n';
     stream << "rip history:";
     for (const auto address : cpu.recent_instructions()) {
         stream << ' ' << log::hex(address);
@@ -594,6 +595,8 @@ RunResult Runtime::run(const std::filesystem::path &executable, std::uint64_t in
     }
     std::uint32_t exit_code = 0;
     bool exited = false;
+    Cpu *active_cpu = &cpu;
+    std::uint32_t fault_thread_id = 1;
     detail::set_callback_context(*this, cpu, exit_code, exited);
     log::info("runtime", "starting guest at entry " + log::hex(image.entry));
     try {
@@ -651,6 +654,10 @@ RunResult Runtime::run(const std::filesystem::path &executable, std::uint64_t in
             wait_handle = nullptr;
         };
         while (!exited) {
+            // Scheduler-level failures (for example the aggregate instruction limit) are not
+            // owned by the last worker that happened to run.
+            active_cpu = &cpu;
+            fault_thread_id = 1;
             const auto total_instructions = [&] {
                 auto total = cpu.instructions();
                 for (const auto &thread : guest_threads_) {
@@ -664,6 +671,8 @@ RunResult Runtime::run(const std::filesystem::path &executable, std::uint64_t in
 
             if (!main_thread_completed_) {
                 active_guest_thread_id_ = 1;
+                active_cpu = &cpu;
+                fault_thread_id = 1;
                 last_error_ = main_thread_last_error_;
                 detail::set_callback_context(*this, cpu, exit_code, exited);
                 poll_wait(cpu, main_thread_waiting_, main_thread_wait_handle_,
@@ -683,6 +692,8 @@ RunResult Runtime::run(const std::filesystem::path &executable, std::uint64_t in
                     continue;
                 }
                 active_guest_thread_id_ = thread.id;
+                active_cpu = thread.cpu.get();
+                fault_thread_id = thread.id;
                 last_error_ = thread.last_error;
                 detail::set_callback_context(*this, *thread.cpu, exit_code, exited);
                 if (thread.tls_attach_pending) {
@@ -731,11 +742,18 @@ RunResult Runtime::run(const std::filesystem::path &executable, std::uint64_t in
                 exited = true;
             }
         }
-    } catch (const std::exception &) {
-        log::error("cpu",
-                   "guest stopped after " + std::to_string(cpu.instructions()) + " instructions");
-        log::error("cpu", detail::cpu_state_dump(cpu));
+    } catch (const std::exception &error) {
+        auto total_instructions = cpu.instructions();
+        for (const auto &thread : guest_threads_) {
+            total_instructions += thread.cpu->instructions();
+        }
+        log::error("cpu", "guest thread " + std::to_string(fault_thread_id) + " stopped after " +
+                              std::to_string(total_instructions) + " aggregate instructions");
+        log::error("cpu", detail::cpu_state_dump(*active_cpu));
         detail::clear_callback_context();
+        if (fault_thread_id != 1) {
+            throw Error("guest thread " + std::to_string(fault_thread_id) + ": " + error.what());
+        }
         throw;
     }
     detail::clear_callback_context();

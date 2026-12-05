@@ -34,6 +34,7 @@ int main(int argc, char **argv) {
         make_fail_fast(output / "failfast.exe");
         make_mime_type(output / "mimetype.exe");
         make_guest_thread(output / "thread.exe");
+        make_guest_thread(output / "threadfault.exe", true);
         return 0;
     } catch (const std::exception &error) {
         std::cerr << "make_test_apps: " << error.what() << '\n';

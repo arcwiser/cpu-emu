@@ -215,7 +215,7 @@ void make_schedule_chore(const std::filesystem::path &path) {
 
 // Builds a guest whose independently scheduled worker suspends on an event while the main thread
 // continues, signals it, and observes the worker's shared-memory write.
-void make_guest_thread(const std::filesystem::path &path) {
+void make_guest_thread(const std::filesystem::path &path, const bool fault_worker) {
     constexpr std::uint32_t worker_rva = 0x1180;
     constexpr std::uint32_t shared_rva = 0x11e0;
     constexpr std::uint32_t thread_id_rva = 0x11e4;
@@ -333,6 +333,10 @@ void make_guest_thread(const std::filesystem::path &path) {
     worker.insert(worker.end(), {0x0f, 0x85}); // jne failure
     const auto wait_failure = worker.size();
     append32(worker, 0);
+    if (fault_worker) {
+        worker.insert(worker.end(), {0x31, 0xc0});       // xor eax,eax
+        worker.insert(worker.end(), {0x48, 0x8b, 0x00}); // mov rax,[rax]
+    }
     worker.insert(worker.end(), {0xc7, 0x03, 0x01, 0, 0, 0}); // mov [rbx],1
     worker.insert(worker.end(), {0xb9, 0x32, 0, 0, 0});       // mov ecx,50
     worker.insert(worker.end(), {0xff, 0x15});                // call Sleep
