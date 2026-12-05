@@ -48,17 +48,28 @@ DLLs into this repository.
 - Guest-owned DirectInput 8 COM proxies provide distinct keyboard/mouse device creation. Acquired
   keyboard devices copy host key-down state into the 256-byte DIK layout; mouse state remains
   zeroed. Display-mode enumeration is marshaled without exposing host structures.
-- Basic synchronous WinMM playback exists, but streaming/game audio is not complete.
-- Direct3D 9Ex creation is the current first unsupported boundary. Steam startup is validated only
-  through the safe offline failure path; authenticated Steamworks interfaces are not implemented.
+- Guest-owned DirectSound device/buffer proxies provide staged lock copies, format and position
+  queries, playback controls, and sustained worker activity; audible output remains unverified.
+- Direct3D 9Ex adapter/device creation, resource proxies, staged uploads, drawing, presentation, and
+  field-by-field device reset are implemented. Shader and explicit swap-chain coverage remains
+  incomplete. Steam startup is validated only through the safe offline failure path;
+  authenticated Steamworks interfaces are not implemented.
 - The installed Steam executable loads at `0x00400000`, resolves all 313 imports, opens and parses
   `data.win`, probes `options.ini` and save/config paths, and passes the safe offline Steam startup
   path. It creates the native `YYGameMakerYY` window, executes its interpreted `WM_NCCREATE` and
-  `WM_CREATE` callbacks, sets the title and icons, completes optional input/display discovery, and
-  reaches `Direct3DCreate9Ex` after 15,130,126 instructions.
+  `WM_CREATE` callbacks, sets the title and icons, completes input/display discovery, and has drawn
+  verified title frames in recorded runs.
+- The latest bounded probe at commit `75807e3` passes GameMaker's former
+  `Reset() Failed: 8876086A` boundary, then prints `Error setting sample buffer` and stops on an
+  unmapped access at zero after 1,184,033,751 main-thread instructions. The old diagnostic paired
+  that failure with main-thread state even when a worker may have faulted; commit `4d29b58` fixes
+  active-thread attribution for the next short, bounded reproduction.
 - A page-indexed guest-memory lookup cache makes large heap-backed parsing practical; the same
   six-million-instruction state runs about 48 times faster than the previous linear region scan.
 
-The next engineering step is a guest-owned Direct3D 9Ex COM proxy, beginning with adapter queries,
-device creation, and presentation. Streaming audio work follows once the selected GameMaker
-backend is observed.
+The next engineering step is to reproduce the post-reset null access with a deliberately short,
+bounded diagnostic run that identifies the active guest thread. If it belongs to the OpenAL worker,
+the preceding `AL_BUFFER` error and DirectSound state are the first investigation boundary; if it
+belongs to the main thread, the reported RIP and arguments should drive a general CPU/runtime
+regression. Playability still requires verified input, audible audio, persistence, and a sustained
+interactive loop.

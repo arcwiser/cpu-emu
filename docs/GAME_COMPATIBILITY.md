@@ -35,7 +35,7 @@ reproducible blocker.
 | Classic Notepad (`System32\notepad.exe` 10.0.26100.8457) | 🟡 Starts | CPUEmu-owned editor window renders; typing and menus work; file open, Save, and Save As work for tested paths; UTF-8 Unicode text and a 52,138-character document save and reopen exactly | Edited-content Save As, UTF-16/legacy encodings, long interactive sessions, and broader editor behavior remain unverified |
 | Modern packaged Notepad 11.2607.14.0 | 🔴 Blocked | Creates and uses a guest-owned WinRT application instance | XAML resource lookup reaches an unimplemented interface method, then requires guest exception unwinding; no window |
 | About Windows (`winver.exe`) | 🟡 Starts | Creates and displays the genuine Microsoft version dialog through CPUEmu | Modal dialog probe only; does not exercise a sustained app loop |
-| Undertale (Windows, PE32) | 🟡 Starts, renders title, exits cleanly | Fixed-base image loads, all 313 imports resolve, parses `data.win`, creates the `YYGameMakerYY` window, initializes guest-owned DirectInput/Direct3D/DirectSound proxies, decodes and uploads textures, draws and presents title frames, decodes and streams minutes of audio through the DirectSound worker, sustains 2,143,462,341 interpreted instructions, then releases every graphics resource, destroys its window, shuts down GDI+, and exits with code 0 | The interactive title loop never engaged: the DirectInput device was created but `GetDeviceState` was never called in the whole run, so input delivery, the reason for the clean exit, and audible output remain unverified. No unsupported import, CPU fault, or memory fault occurred during the probe |
+| Undertale (Windows, PE32) | 🟡 Starts and renders title; later fault | Fixed-base image loads, all 313 imports resolve, parses `data.win`, creates the `YYGameMakerYY` window, initializes guest-owned DirectInput/Direct3D/DirectSound proxies, and has rendered verified title frames in recorded runs. The latest probe passes GameMaker's former `Reset() Failed: 8876086A` recovery boundary | At commit `75807e3`, the 3-billion aggregate-instruction probe stopped after 1,184,033,751 main-thread instructions with an unmapped access at zero, shortly after OpenAL printed `Error setting sample buffer`. Input, audible output, persistence, and the faulting guest thread remain unverified |
 | Discord / Chromium | 🔴 Blocked | Loads the installed x64 image and advances through more than 2.6 million V8 startup instructions | Blocked by guest threads/processes, DLL loading, exceptions, mapped sections, and broader SIMD support |
 
 ## Undertale subsystem board
@@ -49,8 +49,8 @@ reproducible blocker.
 | Window class/callback | ✅ | Registers `YYGameMakerYY`; interpreted `WM_NCCREATE`/`WM_CREATE` run |
 | Visible window | ✅ | Live inspection on 2026-11-19 verified the real UNDERTALE title logo rendered in the CPUEmu-owned window |
 | Input discovery | ✅ | Guest-owned DirectInput roots enumerate keyboard/mouse descriptors through interpreted ANSI/Unicode callbacks; XInput safely reports no connected controller |
-| Direct3D 9Ex | 🚧 | Adapter/device creation, PE32-safe structure marshaling, texture/surface and vertex/index-buffer proxies, checked staging locks, D3DX decoding, cross-pool uploads, `DrawPrimitive`, and `Present` render the title; broader surface, shader, indexed-draw, reset, and swap-chain paths remain |
-| Audio | 🚧 | Guest-owned DirectSound device/buffer proxies create, format, lock, upload, and start buffers; Undertale's cooperative OpenAL worker passes its observed x87 and pointer-probe paths and sustained DirectSound playback/position activity through the 100M aggregate-instruction limit; audible output remains unverified |
+| Direct3D 9Ex | 🚧 | Adapter/device creation, PE32-safe structure marshaling, texture/surface and vertex/index-buffer proxies, checked staging locks, D3DX decoding, cross-pool uploads, `DrawPrimitive`, `Present`, and field-by-field device `Reset` are adapted; broader shader and explicit swap-chain paths remain |
+| Audio | 🚧 | Guest-owned DirectSound device/buffer proxies create, format, lock, upload, play, and service sustained position/lock activity. The latest post-reset run reaches an OpenAL `AL_BUFFER` binding error before a null access; the responsible guest thread and audible output remain unverified |
 | Playable | ○ | Requires rendering, input, audio, persistence, and sustained loop |
 
 ## Audio status
@@ -72,6 +72,22 @@ The Undertale-specific probe and subsystem roadmap are in [`UNDERTALE.md`](UNDER
 When adding an entry, record the exact application version, Windows version, command line, last
 successful milestone, and first reproducible failure. A compatibility probe should produce a
 regression test before its workaround is considered supported behavior.
+
+Undertale `1.0.8.0` was re-probed at commit `75807e3` on Windows build `10.0.26200` from the
+installation directory with:
+
+```powershell
+& 'C:\Users\Admin\Desktop\agents\cpu-emu\build\cpuemu.exe' .\UNDERTALE.exe `
+  --limit 3000000000 `
+  --log-file 'C:\Users\Admin\Desktop\agents\cpu-emu\undertale-reset-probe.log'
+```
+
+The run passed the former GameMaker device-reset failure message, printed
+`Error setting sample buffer`, and stopped with an unmapped access at zero after 1,184,033,751
+main-thread instructions. The configured limit is aggregate across guest threads, but the older
+fault report recorded only the main CPU count and state. Commit `4d29b58` now attributes future
+faults to the active guest thread and reports the aggregate count; no additional long probe was run
+for this documentation update.
 
 Undertale `1.0.8.0` was re-probed at commit `8b52272` on Windows build `10.0.26200` with:
 
